@@ -5,6 +5,7 @@ pub mod databases;
 pub mod datasource;
 pub mod datasource_wizard;
 pub mod embedding_providers;
+pub mod host;
 pub mod indexes;
 pub mod ingest;
 pub mod ingest_common;

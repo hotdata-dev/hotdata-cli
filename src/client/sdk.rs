@@ -348,22 +348,32 @@ impl ApiError {
                 // probe checks the *stored profile* — which can be stale even while
                 // the request's own credential (e.g. `--api-key`) is fine — so
                 // probing there both wastes a round-trip and risks a misleading hint.
-                let auth_status = if matches!(
+                let auth_plausible = matches!(
                     *status,
                     reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN
-                ) {
-                    config::load("default")
-                        .ok()
-                        .map(|pc| credentials::check_status(&pc))
+                );
+                let profile = if auth_plausible {
+                    config::load().ok()
                 } else {
                     None
                 };
-                eprintln!(
-                    "{}",
-                    crossterm::style::Stylize::red(
-                        format_fail_message(*status, body, auth_status.as_ref()).as_str()
-                    )
-                );
+                // A host with no browser login can't be fixed by `auth login`:
+                // say how to pass an api key instead of probing the session.
+                let no_login_host = profile
+                    .as_ref()
+                    .filter(|pc| pc.app_url.is_none())
+                    .map(|_| config::active_host().host);
+                let auth_status = match (&profile, &no_login_host) {
+                    (Some(pc), None) => Some(credentials::check_status(pc)),
+                    _ => None,
+                };
+                let mut msg = format_fail_message(*status, body, auth_status.as_ref());
+                if *status == reqwest::StatusCode::UNAUTHORIZED
+                    && let Some(host) = &no_login_host
+                {
+                    msg = format!("{msg}\n{}", crate::commands::auth::no_login_hint(host));
+                }
+                eprintln!("{}", crossterm::style::Stylize::red(msg.as_str()));
                 if let Some(hint) = server_error_trace_hint(*status) {
                     eprintln!("{}", crossterm::style::Stylize::dark_grey(hint.as_str()));
                 }
@@ -558,7 +568,7 @@ impl Api {
     /// with a diagnostic if config can't load or no usable credential exists,
     /// matching the old startup behavior.
     pub fn new(workspace_id: Option<&str>) -> Self {
-        let profile_config = match config::load("default") {
+        let profile_config = match config::load() {
             Ok(c) => c,
             Err(e) => {
                 eprintln!("{e}");
@@ -578,13 +588,25 @@ impl Api {
             .filter(|k| !k.is_empty() && *k != "PLACEHOLDER")
             .map(String::from);
 
-        if let Err(e) =
-            crate::client::jwt::ensure_access_token(&profile_config, api_key_fallback.as_deref())
+        // A host with no app URL has no login to require: send the api key if
+        // one is configured, else go out unauthenticated (the provider's error
+        // makes the SDK omit the header) and let a 401 explain what to pass.
+        if profile_config.app_url.is_some()
+            && let Err(e) = crate::client::jwt::ensure_access_token(
+                &profile_config,
+                api_key_fallback.as_deref(),
+            )
         {
             use crossterm::style::Stylize;
+            let host = config::active_host().host;
+            let to_host = if host.is_prod() {
+                String::new()
+            } else {
+                format!(" to {}", host.name)
+            };
             eprintln!("{}", format!("error: {e}").red());
             eprintln!(
-                "Run {} to log in, or pass --api-key.",
+                "Run {} to log in{to_host}, or pass --api-key.",
                 "hotdata auth login".cyan()
             );
             std::process::exit(1);
@@ -595,7 +617,9 @@ impl Api {
         };
 
         let database_id = std::env::var("HOTDATA_DATABASE").ok().or_else(|| {
-            workspace_id.and_then(|ws| crate::config::load_current_database("default", ws))
+            workspace_id.and_then(|ws| {
+                crate::config::load_current_database(&crate::config::active_profile_key(), ws)
+            })
         });
 
         Self::from_configuration(
@@ -2233,7 +2257,7 @@ mod tests {
             api_key_source: config::ApiKeySource::Config,
             api_url: config::ApiUrl(Some(api_url.to_string())),
             // The refresh path posts to `<app_url>/o/token/`.
-            app_url: config::AppUrl(Some(api_url.to_string())),
+            app_url: Some(api_url.to_string()),
             ..Default::default()
         };
         Api::from_configuration(

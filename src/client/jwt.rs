@@ -53,11 +53,11 @@ pub struct Session {
     pub source: String,
 }
 
-/// Path to the session cache file. Returns `None` if the home
-/// directory can't be resolved — in which case we operate without
-/// caching.
+/// Path to the active host's session cache file (each host keeps its own
+/// session; see [`config::session_path_for`]). Returns `None` if the home
+/// directory can't be resolved — in which case we operate without caching.
 pub fn session_path() -> Option<PathBuf> {
-    config::config_dir().ok().map(|d| d.join("session.json"))
+    config::session_path_for(&config::active_host().host.name).ok()
 }
 
 pub fn load_session() -> Option<Session> {
@@ -121,15 +121,15 @@ fn session_from_response(
     }
 }
 
-fn oauth_base(profile: &config::ProfileConfig) -> String {
+fn oauth_base(profile: &config::ProfileConfig) -> Result<String, String> {
     // DOT (`/o/authorize/`, `/o/token/`, …) is mounted on the webapp
     // (app_url), not the API. The api_url host typically only serves
     // the `/v1` runtimedb routes.
     profile
         .app_url
-        .to_string()
-        .trim_end_matches('/')
-        .to_string()
+        .as_deref()
+        .map(|url| url.trim_end_matches('/').to_string())
+        .ok_or_else(|| "this host has no app URL, so it has no browser login".to_string())
 }
 
 /// Build a redacted JSON view of a form body for `--debug` printing.
@@ -168,7 +168,7 @@ pub fn exchange_cli_register_code(
     code: &str,
     code_verifier: &str,
 ) -> Result<Session, String> {
-    let url = format!("{}/v1/auth/token", oauth_base(profile));
+    let url = format!("{}/v1/auth/token", oauth_base(profile)?);
     let body = serde_json::json!({ "code": code, "code_verifier": code_verifier });
     let body_log = serde_json::json!({
         "code": util::mask_credential(code),
@@ -203,7 +203,7 @@ pub fn mint_from_pkce_code(
     code_verifier: &str,
     redirect_uri: &str,
 ) -> Result<Session, String> {
-    let url = format!("{}/o/token/", oauth_base(profile));
+    let url = format!("{}/o/token/", oauth_base(profile)?);
     let params = [
         ("grant_type", "authorization_code"),
         ("code", code),
@@ -231,7 +231,7 @@ pub fn mint_from_api_token(
     profile: &config::ProfileConfig,
     api_token: &str,
 ) -> Result<Session, String> {
-    let url = format!("{}/o/token/", oauth_base(profile));
+    let url = format!("{}/o/token/", oauth_base(profile)?);
     let params = [
         ("grant_type", "api_token"),
         ("api_token", api_token),
@@ -280,7 +280,10 @@ pub fn refresh(
     profile: &config::ProfileConfig,
     session: &Session,
 ) -> Result<Session, RefreshError> {
-    let url = format!("{}/o/token/", oauth_base(profile));
+    let url = format!(
+        "{}/o/token/",
+        oauth_base(profile).map_err(RefreshError::Rejected)?
+    );
     let params = [
         ("grant_type", "refresh_token"),
         ("refresh_token", session.refresh_token.as_str()),
@@ -496,11 +499,11 @@ impl hotdata::auth::BearerTokenProvider for CliTokenProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::{ApiUrl, AppUrl, ProfileConfig, test_helpers::with_temp_config_dir};
+    use crate::config::{ApiUrl, ProfileConfig, test_helpers::with_temp_config_dir};
 
     fn mock_profile(url: &str) -> ProfileConfig {
         ProfileConfig {
-            app_url: AppUrl(Some(url.to_string())),
+            app_url: Some(url.to_string()),
             api_url: ApiUrl(Some(url.to_string())),
             ..Default::default()
         }

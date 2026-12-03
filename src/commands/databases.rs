@@ -1883,7 +1883,10 @@ pub fn list(workspace_id: &str, format: &str, limit: Option<u32>, cursor: Option
                     "Create one with: hotdata databases create --catalog <alias>".dark_grey()
                 );
             } else {
-                let current = crate::config::load_current_database("default", workspace_id);
+                let current = crate::config::load_current_database(
+                    &crate::config::active_profile_key(),
+                    workspace_id,
+                );
                 let rows: Vec<Vec<String>> = databases
                     .iter()
                     .map(|d| {
@@ -2901,7 +2904,9 @@ fn render_lineage_tree(
 
 pub fn unset(workspace_id: &str) {
     use crossterm::style::Stylize;
-    if let Err(e) = crate::config::clear_current_database("default", workspace_id) {
+    if let Err(e) =
+        crate::config::clear_current_database(&crate::config::active_profile_key(), workspace_id)
+    {
         eprintln!("{}", format!("error clearing current database: {e}").red());
         std::process::exit(1);
     }
@@ -2947,7 +2952,9 @@ pub fn set(workspace_id: &str, id_or_name: &str) {
         resolve_database(&api, id_or_name).id
     };
     let id = id.as_str();
-    if let Err(e) = crate::config::save_current_database("default", workspace_id, id) {
+    if let Err(e) =
+        crate::config::save_current_database(&crate::config::active_profile_key(), workspace_id, id)
+    {
         eprintln!("{}", format!("error saving current database: {e}").red());
         std::process::exit(1);
     }
@@ -2958,7 +2965,7 @@ fn resolve_current_database(provided: Option<&str>, workspace_id: &str) -> Strin
     if let Some(id) = provided {
         return id.to_string();
     }
-    match crate::config::load_current_database("default", workspace_id) {
+    match crate::config::load_current_database(&crate::config::active_profile_key(), workspace_id) {
         Some(id) => id,
         None => {
             use crossterm::style::Stylize;
@@ -2985,8 +2992,14 @@ pub fn delete(workspace_id: &str, id_or_name: &str) {
 
     // If the deleted database was the current one, clear it so subsequent
     // commands don't silently send a stale X-Database-Id header.
-    if crate::config::load_current_database("default", workspace_id).as_deref() == Some(&db.id) {
-        let _ = crate::config::clear_current_database("default", workspace_id);
+    if crate::config::load_current_database(&crate::config::active_profile_key(), workspace_id)
+        .as_deref()
+        == Some(&db.id)
+    {
+        let _ = crate::config::clear_current_database(
+            &crate::config::active_profile_key(),
+            workspace_id,
+        );
     }
 
     println!("{}", "Database deleted.".green());

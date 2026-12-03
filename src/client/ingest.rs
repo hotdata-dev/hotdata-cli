@@ -130,10 +130,13 @@ impl IngestError {
         // command prints, so ingest is not the one group that answers an
         // expired login with raw JSON.
         if matches!(self, IngestError::Http { status: 401, .. }) {
-            eprintln!(
-                "{}",
-                "Run 'hotdata auth login' to authenticate.".dark_grey()
-            );
+            let active = config::active_host();
+            let hint = if active.app_url.is_none() {
+                crate::commands::auth::no_login_hint(&active.host)
+            } else {
+                "Run 'hotdata auth login' to authenticate.".to_string()
+            };
+            eprintln!("{}", hint.dark_grey());
         }
         // The worker refuses to trust X-Workspace-Id on the JWT route, and a
         // CLI login session is a *user*-scoped JWT — so every workspace-scoped
@@ -263,7 +266,7 @@ impl IngestClient {
     /// accepts it everywhere and the create routes *require* it. Without one,
     /// fall back to the CLI's session JWT, which covers the read routes.
     pub fn new(workspace_id: &str) -> Self {
-        let profile = config::load("default").unwrap_or_else(|e| {
+        let profile = config::load().unwrap_or_else(|e| {
             eprintln!("{e}");
             std::process::exit(1);
         });
@@ -275,6 +278,9 @@ impl IngestClient {
             .filter(|k| !k.is_empty() && *k != "PLACEHOLDER");
         let (token, token_is_api_key) = match api_key {
             Some(key) => (key, true),
+            // A host with no browser login has no session to fall back on:
+            // go out unauthenticated and let the server answer.
+            None if profile.app_url.is_none() => (String::new(), false),
             None => {
                 let jwt = jwt::ensure_access_token(&profile, None).unwrap_or_else(|e| {
                     use crossterm::style::Stylize;
@@ -320,10 +326,15 @@ impl IngestClient {
 
     /// A request builder with the bearer + workspace headers already set.
     fn authed(&self, method: reqwest::Method, path: &str) -> reqwest::blocking::RequestBuilder {
-        self.client
+        let req = self
+            .client
             .request(method, self.url(path))
-            .header("Authorization", format!("Bearer {}", self.token))
-            .header("X-Workspace-Id", &self.workspace_id)
+            .header("X-Workspace-Id", &self.workspace_id);
+        if self.token.is_empty() {
+            req
+        } else {
+            req.header("Authorization", format!("Bearer {}", self.token))
+        }
     }
 
     /// A GET with optional `?key=value` filters. Empty filter sets are not

@@ -168,7 +168,7 @@ pub(crate) fn api_key_workspace_ids(profile_config: &config::ProfileConfig) -> V
 #[cfg(test)]
 mod tests {
     use super::*;
-    use config::{ApiUrl, AppUrl, ProfileConfig, test_helpers::with_temp_config_dir};
+    use config::{ApiUrl, ProfileConfig, test_helpers::with_temp_config_dir};
 
     fn mock_profile(url: &str, api_key: Option<&str>) -> ProfileConfig {
         ProfileConfig {
@@ -177,7 +177,7 @@ mod tests {
             // Point app_url at the same server so any oauth path (e.g.
             // ensure_access_token minting from an api_key) hits the
             // mock instead of the real production app.
-            app_url: AppUrl(Some(url.to_string())),
+            app_url: Some(url.to_string()),
             ..Default::default()
         }
     }

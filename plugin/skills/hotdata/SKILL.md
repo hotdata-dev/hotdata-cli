@@ -35,7 +35,7 @@ API key resolution (lowest to highest priority):
 2. `HOTDATA_API_KEY` environment variable (or `.env` file)
 3. `--api-key <key>` flag (works on any command)
 
-API URL defaults to `https://api.hotdata.dev/v1` or overridden via `HOTDATA_API_URL`.
+API URL defaults to `https://api.hotdata.dev/v1`. To target another server (staging, local, self-hosted), save it with `hotdata manage host add <url> [--app-url <url>] [--name <name>]` and switch with `hotdata manage host use <name>`; `hotdata manage host list` shows saved hosts and `hotdata manage host remove <name>` deletes one (with its login). Each host keeps its own login and workspaces. `HOTDATA_API_URL` / `HOTDATA_APP_URL` override the saved host for one shell.
 
 Optional: pass **`--debug`** on any command to print verbose HTTP request/response details.
 

@@ -1,5 +1,6 @@
 use crate::commands::auth::AuthCommands;
 use crate::commands::databases::DatabasesCommands;
+use crate::commands::host::HostCommands;
 use crate::commands::ingest::IngestCommands;
 use crate::commands::jobs::JobsCommands;
 use crate::commands::query::QueryCommands;
@@ -194,6 +195,16 @@ pub enum ManageCommands {
         output: String,
     },
 
+    /// Configure and switch between Hotdata hosts (hosted, staging, local, self-hosted)
+    ///
+    /// With no subcommand, opens a picker of saved hosts. Each host keeps its
+    /// own login session and workspaces. HOTDATA_API_URL / HOTDATA_APP_URL,
+    /// when set, take precedence over the saved host.
+    Host {
+        #[command(subcommand)]
+        command: Option<HostCommands>,
+    },
+
     /// Generate shell completions
     Completions {
         /// Shell to generate completions for
@@ -298,5 +309,26 @@ mod tests {
         assert!(parses(&["rollups", "window", "public.requests", "6h"]));
         assert!(parses(&["rollups", "remove", "rlup1", "-d", "demo"]));
         assert!(!parses(&["rollups", "window", "public.requests"]));
+    }
+
+    #[test]
+    fn manage_host_verbs_parse() {
+        assert!(parses(&["manage", "host"]));
+        assert!(parses(&["manage", "host", "use"]));
+        assert!(parses(&["manage", "host", "use", "localhost:8000"]));
+        assert!(parses(&["manage", "host", "list", "-o", "json"]));
+        assert!(parses(&[
+            "manage",
+            "host",
+            "add",
+            "http://localhost:8000",
+            "--app-url",
+            "http://localhost:3000",
+            "--name",
+            "local",
+        ]));
+        assert!(parses(&["manage", "host", "remove", "local"]));
+        assert!(!parses(&["manage", "host", "add"]));
+        assert!(!parses(&["manage", "host", "remove"]));
     }
 }

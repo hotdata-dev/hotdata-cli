@@ -325,6 +325,11 @@ For what the plugin runs, sends, and fetches, see
 | `rollups window` | Set how long a table's rows stay editable after their time |
 | `rollups remove` | Remove a rollup; the table does not change |
 | `manage usage` | Show workspace usage: queries, bytes scanned, stored bytes |
+| `manage host` | Pick the saved default host (hosted, staging, local, self-hosted) |
+| `manage host use [<name>]` | Switch the saved default host |
+| `manage host list` | List saved hosts, current one marked |
+| `manage host add <url>` | Save a host (`--app-url` for browser login, `--name` to name it) |
+| `manage host remove <name>` | Remove a saved host and its login session |
 | `manage completions` | Generate shell completions (`bash`, `zsh`, `fish`) |
 | `manage upgrade` | Upgrade the CLI to the latest release |
 | `manage skills install` | Install/update the agent skill into agent directories |
@@ -347,11 +352,27 @@ Config lives at `~/.hotdata/config.yml`.
 | `HOTDATA_NO_UPDATE_CHECK` | Skip the interactive new-release check | |
 | `HOTDATA_CONFIG_DIR` | Where config and credentials live | `~/.hotdata` |
 | `HOTDATA_UPLOAD_CONCURRENCY` | Parallel parts for multipart uploads in `databases load` | `12` |
-| `HOTDATA_API_URL` | API base URL | `https://api.hotdata.dev/v1` |
-| `HOTDATA_APP_URL` | App URL for browser login | `https://app.hotdata.dev` |
+| `HOTDATA_API_URL` | API base URL; overrides the saved host | the saved host's |
+| `HOTDATA_APP_URL` | App URL for browser login; overrides the saved host | the saved host's |
 
 An API key is taken from, in order of priority: `--api-key`, then
 `HOTDATA_API_KEY`, then the config file.
+
+**Hosts.** To point the CLI at another Hotdata server, save it once instead of
+exporting `HOTDATA_API_URL` in every shell:
+
+```sh
+hotdata manage host add http://localhost:8000
+hotdata manage host use localhost:8000
+hotdata query "select 1"
+```
+
+Each host keeps its own login session, workspaces, and current database;
+switching does not log you out of the others. `prod` (`https://api.hotdata.dev`)
+is built in. A host added without `--app-url` has no browser login: commands
+send `--api-key` / `HOTDATA_API_KEY` if set, and no credential otherwise. When
+`HOTDATA_API_URL` names a server that isn't saved, the CLI uses no saved login
+for it.
 
 Installer options: `HOTDATA_NO_BREW=1` skips Homebrew, `HOTDATA_NO_SKILLS=1`
 skips the agent skill. Tab completion: `hotdata manage completions bash|zsh|fish`.

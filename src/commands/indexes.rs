@@ -713,7 +713,9 @@ pub fn locate_by_name(
     let api = Api::new(Some(workspace_id));
     let db_id = database
         .map(str::to_string)
-        .or_else(|| crate::config::load_current_database("default", workspace_id))
+        .or_else(|| {
+            crate::config::load_current_database(&crate::config::active_profile_key(), workspace_id)
+        })
         .ok_or_else(|| {
             "no database — pass --database <id> or set one with `hotdata databases use <id>`"
                 .to_string()
