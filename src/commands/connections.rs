@@ -28,7 +28,8 @@ pub fn try_resolve_connection_id(api: &Api, name_or_id: &str) -> Result<String, 
     // Before listing connections, check if the active database's catalog or name
     // matches — prefer it over any stale connection entry with the same name.
     if let Some(ws) = api.workspace_id()
-        && let Some(active_id) = crate::config::load_current_database("default", ws)
+        && let Some(active_id) =
+            crate::config::load_current_database(&crate::config::active_profile_key(), ws)
         && let Some(active_db) =
             none_if_404(crate::commands::databases::get_database(api, &active_id))
                 .unwrap_or_else(|e| e.exit())

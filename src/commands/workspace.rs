@@ -108,7 +108,9 @@ pub fn set(workspace_id: Option<&str>) {
         }
     };
 
-    if let Err(e) = config::save_current_workspace("default", chosen.clone()) {
+    if let Err(e) =
+        config::save_current_workspace(&crate::config::active_profile_key(), chosen.clone())
+    {
         eprintln!("error saving config: {e}");
         std::process::exit(1);
     }
@@ -120,7 +122,7 @@ pub fn set(workspace_id: Option<&str>) {
 }
 
 pub fn list(format: &str) {
-    let profile_config = match config::load("default") {
+    let profile_config = match config::load() {
         Ok(c) => c,
         Err(e) => {
             eprintln!("{e}");

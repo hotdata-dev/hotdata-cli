@@ -113,17 +113,20 @@ pub fn show(workspace_id: &str, table_ref: &str, format: &str) {
     let (connection_id, display_catalog, schema, table_name) = match parts.as_slice() {
         [schema, table] => {
             // Two-part: resolve active database's connection.
-            let db_id = crate::config::load_current_database("default", workspace_id)
-                .unwrap_or_else(|| {
-                    use crossterm::style::Stylize;
-                    eprintln!(
-                        "{}",
-                        "error: use catalog.schema.table, or set a current database with \
+            let db_id = crate::config::load_current_database(
+                &crate::config::active_profile_key(),
+                workspace_id,
+            )
+            .unwrap_or_else(|| {
+                use crossterm::style::Stylize;
+                eprintln!(
+                    "{}",
+                    "error: use catalog.schema.table, or set a current database with \
                          `hotdata databases use <id>`."
-                            .red()
-                    );
-                    std::process::exit(1);
-                });
+                        .red()
+                );
+                std::process::exit(1);
+            });
             let db =
                 crate::commands::databases::get_database(&api, &db_id).unwrap_or_else(|e| e.exit());
             let catalog = db

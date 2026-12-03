@@ -28,23 +28,58 @@ pub enum AuthCommands {
     Status,
 }
 
-pub fn logout(profile: &str) {
+pub fn logout() {
+    let active = config::active_host();
     crate::client::jwt::clear_session();
-    if let Err(e) = config::clear_workspaces(profile) {
+    if let Err(e) = config::clear_workspaces(active.host.profile_key()) {
         eprintln!("error: {e}");
         std::process::exit(1);
     }
-    println!("{}", "Logged out.".green());
+    let msg = if active.host.is_prod() {
+        "Logged out.".to_string()
+    } else {
+        format!("Logged out of {}.", active.host.name)
+    };
+    println!("{}", msg.green());
 }
 
-pub fn status(profile: &str) {
-    let profile_config = match config::load(profile) {
+/// " to <host>" for messages about a non-`prod` host; empty for `prod`, so
+/// output for hosted users is unchanged.
+fn host_suffix(host: &config::Host) -> String {
+    if host.is_prod() {
+        String::new()
+    } else {
+        format!(" to {}", host.name)
+    }
+}
+
+/// Hint for a host with no browser login: how to supply a credential instead.
+pub(crate) fn no_login_hint(host: &config::Host) -> String {
+    format!(
+        "Host '{}' has no login page. Pass --api-key or set HOTDATA_API_KEY to authenticate.",
+        host.name
+    )
+}
+
+pub fn status() {
+    let active = config::active_host();
+    let profile_config = match config::load() {
         Ok(c) => c,
         Err(e) => {
             eprintln!("{e}");
             std::process::exit(1);
         }
     };
+
+    print_row("Host", &active.host.name.as_str().cyan().to_string());
+    print_row("API URL", &profile_config.api_url.cyan().to_string());
+    print_row(
+        "App URL",
+        &match profile_config.app_url.as_deref() {
+            Some(url) => url.cyan().to_string(),
+            None => "None (no browser login)".dark_grey().to_string(),
+        },
+    );
 
     // The credential the CLI is *about to use*. Precedence matches the SDK
     // seam: user CLI session / api_key fallback.
@@ -73,9 +108,11 @@ pub fn status(profile: &str) {
     match check_status(&profile_config) {
         AuthStatus::NotConfigured => {
             print_row("Authenticated", &"No".red().to_string());
+            if profile_config.app_url.is_none() {
+                print_row("", &no_login_hint(&active.host).dark_grey().to_string());
+            }
         }
         AuthStatus::Authenticated => {
-            print_row("API URL", &profile_config.api_url.cyan().to_string());
             print_row(
                 "Authenticated",
                 &format!("{}{}", "Yes".green(), method_suffix.dark_grey()),
@@ -122,7 +159,6 @@ pub fn status(profile: &str) {
             }
         }
         AuthStatus::Invalid(_) => {
-            print_row("API URL", &profile_config.api_url.cyan().to_string());
             print_row(
                 "Authenticated",
                 &format!("{}{}", "No".red(), method_suffix.dark_grey()),
@@ -255,7 +291,10 @@ fn run_browser_auth(
     build_url: impl Fn(&str, &str, &str, u16) -> String,
     exchange: impl Fn(&str, &str, u16) -> Result<crate::client::jwt::Session, String>,
 ) {
-    let app_url = profile_config.app_url.to_string();
+    let Some(app_url) = profile_config.app_url.clone() else {
+        // `login`/`register` check this first via `require_browser_login`.
+        unreachable!("browser auth on a host with no app URL");
+    };
     let code_verifier = generate_code_verifier();
     let code_challenge = generate_code_challenge(&code_verifier);
     let state = generate_random_string(32);
@@ -333,11 +372,25 @@ fn run_browser_auth(
     }
 }
 
+/// Exit with an explanation when the active host has no browser login.
+fn require_browser_login(host: &config::Host, profile_config: &config::ProfileConfig) {
+    if profile_config.app_url.is_none() {
+        eprintln!("{}", no_login_hint(host).red());
+        eprintln!(
+            "To enable browser login, re-add the host with --app-url (or set HOTDATA_APP_URL)."
+        );
+        std::process::exit(1);
+    }
+}
+
 pub fn login() {
-    let profile_config = config::load("default").unwrap_or_default();
+    let host = config::active_host().host;
+    let profile_config = config::load().unwrap_or_default();
+    require_browser_login(&host, &profile_config);
+    let to_host = host_suffix(&host);
 
     if is_already_signed_in(&profile_config) {
-        println!("{}", "You are already signed in.".green());
+        println!("{}", format!("You are already signed in{to_host}.").green());
         if !crate::util::is_interactive() {
             return;
         }
@@ -358,9 +411,13 @@ pub fn login() {
     // server-side (see HotdataAllowForm).
     run_browser_auth(
         &profile_config,
-        "Opening browser to log in...",
+        &format!("Opening browser to log in{to_host}..."),
         "Waiting for login callback...",
-        "Logged in successfully.",
+        &if host.is_prod() {
+            "Logged in successfully.".to_string()
+        } else {
+            format!("Logged in to {}.", host.name)
+        },
         "Login successful",
         "You're now authenticated with Hotdata.<br/>You can close this tab and return to the terminal.",
         |app_url, code_challenge, state, port| {
@@ -388,7 +445,9 @@ pub fn login() {
 }
 
 pub fn register(use_email: bool) {
-    let profile_config = config::load("default").unwrap_or_default();
+    let host = config::active_host().host;
+    let profile_config = config::load().unwrap_or_default();
+    require_browser_login(&host, &profile_config);
 
     if is_already_signed_in(&profile_config) {
         println!(
@@ -431,7 +490,7 @@ fn cache_workspaces(
 ) -> Result<Option<config::WorkspaceEntry>, String> {
     let entries =
         crate::client::credentials::fetch_workspaces(&profile.api_url.to_string(), access_token)?;
-    config::save_workspaces("default", entries)
+    config::save_workspaces(&config::active_profile_key(), entries)
 }
 
 /// Workspaces the active api-key credential (`--api-key` / `HOTDATA_API_KEY`) is
@@ -511,7 +570,7 @@ fn print_row(label: &str, value: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use config::{ApiUrl, AppUrl, ProfileConfig, test_helpers::with_temp_config_dir};
+    use config::{ApiUrl, ProfileConfig, test_helpers::with_temp_config_dir};
 
     fn mock_profile(url: &str, api_key: Option<&str>) -> ProfileConfig {
         ProfileConfig {
@@ -520,7 +579,7 @@ mod tests {
             // Point app_url at the same server so any oauth path (e.g.
             // ensure_access_token minting from an api_key) hits the
             // mock instead of the real production app.
-            app_url: AppUrl(Some(url.to_string())),
+            app_url: Some(url.to_string()),
             ..Default::default()
         }
     }
@@ -675,7 +734,7 @@ mod tests {
         assert_eq!(current.name, "My WS");
 
         // Reload from disk and confirm the cache survived.
-        let loaded = config::load("default").unwrap();
+        let loaded = config::load().unwrap();
         assert_eq!(loaded.workspaces.len(), 2);
         assert_eq!(loaded.workspaces[1].public_id, "ws-2");
     }

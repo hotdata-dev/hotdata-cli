@@ -65,7 +65,7 @@ fn resolve_workspace(provided: Option<String>) -> String {
         let _ = ACTIVE_WORKSPACE_ID.set(ws.clone());
         return ws;
     }
-    let profile = config::load("default").unwrap_or_else(|e| {
+    let profile = config::load().unwrap_or_else(|e| {
         eprintln!("{e}");
         std::process::exit(1);
     });
@@ -111,7 +111,7 @@ extern "C" fn print_database_footer() {
         return;
     }
     if let Some(ws_id) = ACTIVE_WORKSPACE_ID.get()
-        && let Some(id) = config::load_current_database("default", ws_id)
+        && let Some(id) = config::load_current_database(&crate::config::active_profile_key(), ws_id)
     {
         eprintln!(
             "{}",
@@ -162,7 +162,9 @@ fn main() {
         &cli.command,
         None | Some(Commands::Auth { command: None })
             | Some(Commands::Manage {
-                command: cli::ManageCommands::Completions { .. } | cli::ManageCommands::Upgrade,
+                command: cli::ManageCommands::Completions { .. }
+                    | cli::ManageCommands::Upgrade
+                    | cli::ManageCommands::Host { .. },
             })
     );
     if gate_update {
@@ -179,8 +181,8 @@ fn main() {
             Commands::Auth { command } => match command {
                 Some(AuthCommands::Login) => auth::login(),
                 Some(AuthCommands::Register { email }) => auth::register(email),
-                Some(AuthCommands::Status) => auth::status("default"),
-                Some(AuthCommands::Logout) => auth::logout("default"),
+                Some(AuthCommands::Status) => auth::status(),
+                Some(AuthCommands::Logout) => auth::logout(),
                 None => {
                     use clap::CommandFactory;
                     let mut cmd = Cli::command();
@@ -356,7 +358,7 @@ fn main() {
                                 // every table in the workspace.
                                 if db.is_some()
                                     || crate::config::load_current_database(
-                                        "default",
+                                        &crate::config::active_profile_key(),
                                         &workspace_id,
                                     )
                                     .is_some()
@@ -477,7 +479,7 @@ fn main() {
                                     &client::sdk::Api::new(Some(&workspace_id)),
                                     flag,
                                 )),
-                                None => config::load_current_database("default", &workspace_id),
+                                None => config::load_current_database(&crate::config::active_profile_key(), &workspace_id),
                             }
                             .unwrap_or_else(|| {
                                 eprintln!(
@@ -752,6 +754,7 @@ fn main() {
                     generate(shell, &mut cmd, "hotdata", &mut std::io::stdout());
                 }
                 cli::ManageCommands::Upgrade => update::run_upgrade(),
+                cli::ManageCommands::Host { command } => commands::host::dispatch(command),
                 cli::ManageCommands::Skills { command } => match command {
                     SkillCommands::Install { project } => {
                         if project {

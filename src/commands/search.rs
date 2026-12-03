@@ -257,7 +257,9 @@ fn parse_table(
     }
     let db_id = database
         .map(str::to_string)
-        .or_else(|| crate::config::load_current_database("default", workspace_id))
+        .or_else(|| {
+            crate::config::load_current_database(&crate::config::active_profile_key(), workspace_id)
+        })
         .unwrap_or_else(|| {
             eprintln!(
                 "{}",
@@ -426,8 +428,10 @@ fn list(
             let db_id = databases::resolve_database_flag(&api, flag);
             Some(databases::get_database(&api, &db_id).unwrap_or_else(|e| e.exit()))
         }
-        None => crate::config::load_current_database("default", workspace_id)
-            .and_then(|db_id| databases::get_database(&api, &db_id).ok()),
+        None => {
+            crate::config::load_current_database(&crate::config::active_profile_key(), workspace_id)
+                .and_then(|db_id| databases::get_database(&api, &db_id).ok())
+        }
     };
     let catalog = db.as_ref().map(indexes::database_catalog);
     let scope =

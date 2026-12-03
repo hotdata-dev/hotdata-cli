@@ -86,7 +86,7 @@ pub fn report(
     context_pairs: Vec<String>,
     output: &str,
 ) {
-    let profile = config::load("default").unwrap_or_else(|e| {
+    let profile = config::load().unwrap_or_else(|e| {
         eprintln!("{e}");
         std::process::exit(1);
     });
