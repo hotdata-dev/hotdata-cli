@@ -342,7 +342,8 @@ For what the plugin runs, sends, and fetches, see
 <details>
 <summary>Configuration and environment variables</summary>
 
-Config lives at `~/.hotdata/config.yml`.
+Config lives at `~/.hotdata/config.yml`; saved hosts (`manage host`) live in
+`~/.hotdata/hosts.yml`.
 
 | Variable | Description | Default |
 | :-- | :-- | :-- |

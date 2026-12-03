@@ -90,19 +90,39 @@ pub struct ProfileConfig {
     pub current_databases: HashMap<String, String>,
 }
 
+/// Everything the CLI keeps on disk: config.yml (`profiles`) merged with
+/// hosts.yml (`current_host`, `hosts`) by [`read_config`].
 #[derive(Debug, Default, Deserialize, Serialize)]
 pub struct ConfigFile {
     #[serde(default)]
     pub profiles: HashMap<String, ProfileConfig>,
     /// The saved default host (`manage host use`). Absent means `prod`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Stored in hosts.yml, never config.yml (see [`HostsFile`]).
+    #[serde(skip)]
     pub current_host: Option<String>,
-    /// Hosts added with `manage host add`. `prod` is built in and never stored.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    /// Hosts added with `manage host add`. `prod` is built in and never
+    /// stored. Stored in hosts.yml, never config.yml.
+    #[serde(skip)]
     pub hosts: BTreeMap<String, HostEntry>,
 }
 
-/// A saved host as stored in config.yml.
+/// hosts.yml: the saved hosts and the default one.
+///
+/// Kept out of config.yml on purpose. CLIs from before hosts existed know only
+/// `profiles`, and every config update they make rewrites config.yml from that
+/// shape — so any other key in it would be silently dropped the next time an
+/// older CLI (a second install, or a downgrade) ran `workspaces use`. They
+/// never open hosts.yml. Per-host state stays in config.yml's `profiles`,
+/// which older CLIs round-trip intact.
+#[derive(Debug, Default, Deserialize, Serialize)]
+struct HostsFile {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    current_host: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    hosts: BTreeMap<String, HostEntry>,
+}
+
+/// A saved host as stored in hosts.yml.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct HostEntry {
     pub api_url: String,
@@ -252,15 +272,46 @@ pub fn resolve_active_host(config: &ConfigFile) -> ActiveHost {
     }
 }
 
-/// Read and parse config.yml. A missing file is an empty config.
+/// Read and parse config.yml plus hosts.yml. A missing file reads as empty.
 pub fn read_config() -> Result<ConfigFile, String> {
     let path = config_path()?;
+    let mut config: ConfigFile = if path.exists() {
+        let content =
+            fs::read_to_string(&path).map_err(|e| format!("error reading config file: {e}"))?;
+        serde_yaml::from_str(&content).map_err(|e| format!("error parsing config file: {e}"))?
+    } else {
+        ConfigFile::default()
+    };
+    let hosts = read_hosts_file()?;
+    config.current_host = hosts.current_host;
+    config.hosts = hosts.hosts;
+    Ok(config)
+}
+
+fn hosts_path() -> Result<PathBuf, String> {
+    Ok(config_dir()?.join("hosts.yml"))
+}
+
+fn read_hosts_file() -> Result<HostsFile, String> {
+    let path = hosts_path()?;
     if !path.exists() {
-        return Ok(ConfigFile::default());
+        return Ok(HostsFile::default());
     }
     let content =
-        fs::read_to_string(&path).map_err(|e| format!("error reading config file: {e}"))?;
-    serde_yaml::from_str(&content).map_err(|e| format!("error parsing config file: {e}"))
+        fs::read_to_string(&path).map_err(|e| format!("error reading hosts file: {e}"))?;
+    serde_yaml::from_str(&content).map_err(|e| format!("error parsing hosts file: {e}"))
+}
+
+/// Locked read-modify-write on hosts.yml, under the same lock as config.yml.
+fn update_hosts(f: impl FnOnce(&mut HostsFile)) -> Result<(), String> {
+    let _lock = lock_file("config.lock");
+    let mut hosts = read_hosts_file()?;
+    f(&mut hosts);
+    let content =
+        serde_yaml::to_string(&hosts).map_err(|e| format!("error serializing hosts: {e}"))?;
+    // 0644 like config.yml: hosts.yml holds URLs, never credentials.
+    crate::util::atomic_write(&hosts_path()?, content.as_bytes(), 0o644)
+        .map_err(|e| format!("error writing hosts file: {e}"))
 }
 
 /// The active host, from config.yml and the environment. An unreadable config
@@ -308,8 +359,10 @@ pub fn validate_host_name(name: &str) -> Result<(), String> {
 }
 
 /// "unknown host" error that lists what is saved.
-pub fn unknown_host_message(name: &str, config: &ConfigFile) -> String {
-    let names: Vec<String> = saved_hosts(config).into_iter().map(|h| h.name).collect();
+fn unknown_host_message(name: &str, hosts: &BTreeMap<String, HostEntry>) -> String {
+    let names: Vec<&str> = std::iter::once(PROD_HOST)
+        .chain(hosts.keys().map(String::as_str))
+        .collect();
     format!("unknown host '{name}'. Saved hosts: {}", names.join(", "))
 }
 
@@ -317,14 +370,14 @@ pub fn unknown_host_message(name: &str, config: &ConfigFile) -> String {
 pub fn add_host(name: &str, entry: HostEntry) -> Result<(), String> {
     validate_host_name(name)?;
     let mut result = Ok(());
-    update_config(true, |config_file| {
-        if config_file.hosts.contains_key(name) {
+    update_hosts(|file| {
+        if file.hosts.contains_key(name) {
             result = Err(format!(
                 "host '{name}' already exists (remove it first, or pass --name)"
             ));
             return;
         }
-        config_file.hosts.insert(name.to_string(), entry);
+        file.hosts.insert(name.to_string(), entry);
     })?;
     result
 }
@@ -332,13 +385,13 @@ pub fn add_host(name: &str, entry: HostEntry) -> Result<(), String> {
 /// Make `name` the saved default host. Errors when it isn't saved.
 pub fn set_default_host(name: &str) -> Result<(), String> {
     let mut result = Ok(());
-    update_config(true, |config_file| {
+    update_hosts(|file| {
         if name == PROD_HOST {
-            config_file.current_host = None;
-        } else if config_file.hosts.contains_key(name) {
-            config_file.current_host = Some(name.to_string());
+            file.current_host = None;
+        } else if file.hosts.contains_key(name) {
+            file.current_host = Some(name.to_string());
         } else {
-            result = Err(unknown_host_message(name, config_file));
+            result = Err(unknown_host_message(name, &file.hosts));
         }
     })?;
     result
@@ -350,20 +403,22 @@ pub fn remove_host(name: &str) -> Result<bool, String> {
     if name == PROD_HOST {
         return Err("the 'prod' host is built in and cannot be removed".into());
     }
-    let mut result = Err(unknown_host_message(name, &ConfigFile::default()));
-    update_config(false, |config_file| {
-        if config_file.hosts.remove(name).is_none() {
-            result = Err(unknown_host_message(name, config_file));
+    let mut result = Ok(false);
+    update_hosts(|file| {
+        if file.hosts.remove(name).is_none() {
+            result = Err(unknown_host_message(name, &file.hosts));
             return;
         }
-        config_file.profiles.remove(profile_key(name));
-        let was_default = config_file.current_host.as_deref() == Some(name);
+        let was_default = file.current_host.as_deref() == Some(name);
         if was_default {
-            config_file.current_host = None;
+            file.current_host = None;
         }
         result = Ok(was_default);
     })?;
     if result.is_ok() {
+        update_config(false, |config_file| {
+            config_file.profiles.remove(profile_key(name));
+        })?;
         let _ = fs::remove_file(session_path_for(name)?);
     }
     result
@@ -962,10 +1017,35 @@ mod tests {
     }
 
     #[test]
+    fn saved_hosts_survive_an_older_cli_rewriting_config_yml() {
+        // CLIs from before hosts existed know only `profiles`. Their config
+        // updates (`workspaces use`, `databases use`) deserialize config.yml
+        // into that shape and write it back, dropping every other key — so
+        // nothing about hosts may live there.
+        #[derive(Deserialize, Serialize)]
+        struct OldConfigFile {
+            profiles: HashMap<String, serde_yaml::Value>,
+        }
+        let (_tmp, _guard) = with_temp_config_dir();
+        add_local_host(None);
+        set_default_host("localhost:8000").unwrap();
+        save_workspaces(&active_profile_key(), vec![ws("ws-local", "Local")]).unwrap();
+
+        let path = config_path().unwrap();
+        let old: OldConfigFile = serde_yaml::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        fs::write(&path, serde_yaml::to_string(&old).unwrap()).unwrap();
+
+        let active = active_host();
+        assert_eq!(active.host.name, "localhost:8000", "default host lost");
+        assert_eq!(active.api_url, "http://localhost:8000/v1");
+        assert_eq!(load().unwrap().workspaces[0].public_id, "ws-local");
+    }
+
+    #[test]
     fn a_stale_current_host_falls_back_to_prod() {
         let (_tmp, _guard) = with_temp_config_dir();
         fs::create_dir_all(config_dir().unwrap()).unwrap();
-        fs::write(config_path().unwrap(), "current_host: gone\nprofiles: {}\n").unwrap();
+        fs::write(hosts_path().unwrap(), "current_host: gone\n").unwrap();
         assert!(active_host().host.is_prod());
     }
 
