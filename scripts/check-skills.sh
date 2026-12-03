@@ -66,16 +66,19 @@ list_subcommands() {
         | awk '/^Commands:/{f=1;next} /^$/{f=0} f && $1!="help" {print $1}'
 }
 leaves=()
+# `${path[@]+"${path[@]}"}` rather than `"${path[@]}"`: the first call has an
+# empty path, and bash < 4.4 (macOS ships 3.2) treats an empty array as unset
+# under `set -u`, aborting with "path[@]: unbound variable".
 walk() {
     local path=("$@")
     local subs
-    subs="$(list_subcommands "${path[@]}")"
+    subs="$(list_subcommands ${path[@]+"${path[@]}"})"
     if [ -z "$subs" ]; then
         [ ${#path[@]} -gt 0 ] && leaves+=("${path[*]}")
         return
     fi
     local s
-    for s in $subs; do walk "${path[@]}" "$s"; done
+    for s in $subs; do walk ${path[@]+"${path[@]}"} "$s"; done
 }
 walk
 
