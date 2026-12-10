@@ -673,6 +673,8 @@ pub mod test_helpers {
             // which host (and session file) a test sees.
             std::env::remove_var("HOTDATA_API_URL");
             std::env::remove_var("HOTDATA_APP_URL");
+            // Pins the workspace ahead of the profile; tests set it explicitly.
+            std::env::remove_var("HOTDATA_WORKSPACE");
         }
         (tmp, guard)
     }

@@ -148,12 +148,12 @@ pub fn status() {
                         None => id.cyan().to_string(),
                     };
                     print_row("Workspace", &display);
-                    print_row(
-                        "",
-                        &"use 'hotdata workspaces use' to switch workspaces"
-                            .dark_grey()
-                            .to_string(),
-                    );
+                    let hint = if std::env::var_os("HOTDATA_WORKSPACE").is_some() {
+                        "set by HOTDATA_WORKSPACE"
+                    } else {
+                        "use 'hotdata workspaces use' to switch workspaces"
+                    };
+                    print_row("", &hint.dark_grey().to_string());
                 }
                 None => print_row("Current Workspace", &"None".dark_grey().to_string()),
             }

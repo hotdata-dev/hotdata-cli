@@ -72,6 +72,12 @@ pub fn check_status(profile_config: &config::ProfileConfig) -> AuthStatus {
 /// with no saved current workspace resolves to whichever workspace the API
 /// lists first.
 pub(crate) fn current_workspace_id(profile_config: &config::ProfileConfig) -> Option<String> {
+    // HOTDATA_WORKSPACE pins every command's workspace (`resolve_workspace`), so
+    // it wins here too. Without this, `auth status` with a multi-workspace key
+    // reported the key's first workspace instead of the one commands target.
+    if let Ok(ws) = std::env::var("HOTDATA_WORKSPACE") {
+        return Some(ws);
+    }
     let saved = || profile_config.current_workspace_id();
     if !matches!(
         profile_config.api_key_source,
@@ -264,6 +270,33 @@ mod tests {
             current_workspace_id(&profile),
             Some("work_saved".to_string())
         );
+    }
+
+    #[test]
+    fn current_workspace_id_env_var_wins_over_saved_and_key() {
+        // HOTDATA_WORKSPACE is what commands target, so it is what we report,
+        // for a CLI session and for an env api key alike (and without probing
+        // the key's workspaces over the network).
+        let (_tmp, _guard) = with_temp_config_dir();
+        unsafe { std::env::set_var("HOTDATA_WORKSPACE", "work_pinned") };
+        let session = ProfileConfig {
+            workspaces: vec![ws("work_saved")],
+            current_workspace: Some(ws("work_saved")),
+            ..Default::default()
+        };
+        let env_key = ProfileConfig {
+            api_key: Some("hd_unreachable".to_string()),
+            api_key_source: ApiKeySource::Env,
+            current_workspace: Some(ws("work_saved")),
+            ..Default::default()
+        };
+        let got = (
+            current_workspace_id(&session),
+            current_workspace_id(&env_key),
+        );
+        unsafe { std::env::remove_var("HOTDATA_WORKSPACE") };
+        assert_eq!(got.0.as_deref(), Some("work_pinned"));
+        assert_eq!(got.1.as_deref(), Some("work_pinned"));
     }
 
     #[test]
