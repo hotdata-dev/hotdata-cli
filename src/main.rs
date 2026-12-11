@@ -348,140 +348,151 @@ fn main() {
                             database,
                             output: group_output,
                             command,
-                        }) => match command {
-                            Some(DatabaseTablesCommands::List {
-                                database: db_flag,
-                                schema,
-                                table,
-                                limit,
-                                cursor,
-                                output,
-                            }) => {
-                                let db = db_flag.as_deref().or(database.as_deref());
-                                // Scope to a database when one is addressable
-                                // (flag / group positional / active), else list
-                                // every table in the workspace.
-                                if db.is_some()
-                                    || crate::config::load_current_database(
-                                        &crate::config::active_profile_key(),
-                                        &workspace_id,
-                                    )
-                                    .is_some()
-                                {
-                                    databases::tables_list(
-                                        &workspace_id,
-                                        db,
-                                        schema.as_deref(),
-                                        table.as_deref(),
-                                        limit,
-                                        cursor.as_deref(),
-                                        &output,
-                                    )
-                                } else {
-                                    tables::list(
-                                        &workspace_id,
-                                        schema.as_deref(),
-                                        table.as_deref(),
-                                        limit,
-                                        cursor.as_deref(),
-                                        &output,
-                                    )
+                        }) => {
+                            // `-o` before a subcommand belongs to the shorthand;
+                            // the subcommand has its own `-o`, so refuse rather
+                            // than silently ignore it.
+                            if group_output.is_some() && command.is_some() {
+                                eprintln!(
+                                    "error: put -o after the subcommand, e.g. `hotdata databases tables list -o json`"
+                                );
+                                std::process::exit(2);
+                            }
+                            match command {
+                                Some(DatabaseTablesCommands::List {
+                                    database: db_flag,
+                                    schema,
+                                    table,
+                                    limit,
+                                    cursor,
+                                    output,
+                                }) => {
+                                    let db = db_flag.as_deref().or(database.as_deref());
+                                    // Scope to a database when one is addressable
+                                    // (flag / group positional / active), else list
+                                    // every table in the workspace.
+                                    if db.is_some()
+                                        || crate::config::load_current_database(
+                                            &crate::config::active_profile_key(),
+                                            &workspace_id,
+                                        )
+                                        .is_some()
+                                    {
+                                        databases::tables_list(
+                                            &workspace_id,
+                                            db,
+                                            schema.as_deref(),
+                                            table.as_deref(),
+                                            limit,
+                                            cursor.as_deref(),
+                                            &output,
+                                        )
+                                    } else {
+                                        tables::list(
+                                            &workspace_id,
+                                            schema.as_deref(),
+                                            table.as_deref(),
+                                            limit,
+                                            cursor.as_deref(),
+                                            &output,
+                                        )
+                                    }
+                                }
+                                Some(DatabaseTablesCommands::Add {
+                                    table,
+                                    database: db_flag,
+                                    schema,
+                                    key,
+                                    key_determines,
+                                    sorted_by,
+                                    partition_by,
+                                    layout,
+                                    output,
+                                }) => databases::add_table(
+                                    &workspace_id,
+                                    db_flag.as_deref().or(database.as_deref()),
+                                    &table,
+                                    &schema,
+                                    &key,
+                                    &key_determines,
+                                    &sorted_by,
+                                    &partition_by,
+                                    layout.as_deref(),
+                                    &output,
+                                ),
+                                Some(DatabaseTablesCommands::Show {
+                                    table,
+                                    database: db_flag,
+                                    output,
+                                }) => tables::show(
+                                    &workspace_id,
+                                    db_flag.as_deref().or(database.as_deref()),
+                                    &table,
+                                    &output,
+                                ),
+                                Some(DatabaseTablesCommands::Load {
+                                    database: db_flag,
+                                    table,
+                                    schema,
+                                    file,
+                                    url,
+                                    upload_id,
+                                    result_id,
+                                    append,
+                                    mode,
+                                    format,
+                                    key,
+                                    retry_timeout,
+                                }) => databases::tables_load(
+                                    &workspace_id,
+                                    db_flag.as_deref().or(database.as_deref()),
+                                    &table,
+                                    Some(schema.as_str()),
+                                    file.as_deref(),
+                                    url.as_deref(),
+                                    upload_id.as_deref(),
+                                    result_id.as_deref(),
+                                    append,
+                                    mode.as_deref(),
+                                    format.as_deref(),
+                                    &key,
+                                    retry_timeout,
+                                ),
+                                Some(DatabaseTablesCommands::Delete {
+                                    database: db_flag,
+                                    table,
+                                    schema,
+                                }) => databases::tables_delete(
+                                    &workspace_id,
+                                    db_flag.as_deref().or(database.as_deref()),
+                                    &table,
+                                    Some(schema.as_str()),
+                                ),
+                                None => {
+                                    if let Some(ref db) = database {
+                                        databases::tables_list(
+                                            &workspace_id,
+                                            Some(db.as_str()),
+                                            None,
+                                            None,
+                                            None,
+                                            None,
+                                            group_output.as_deref().unwrap_or("table"),
+                                        )
+                                    } else {
+                                        use clap::CommandFactory;
+                                        let mut cmd = Cli::command();
+                                        cmd.build();
+                                        cmd.find_subcommand_mut("databases")
+                                            .expect("databases subcommand not found")
+                                            .find_subcommand_mut("tables")
+                                            .expect("tables subcommand not found")
+                                            .print_help()
+                                            .expect("failed to print help");
+                                    }
                                 }
                             }
-                            Some(DatabaseTablesCommands::Add {
-                                table,
-                                database: db_flag,
-                                schema,
-                                key,
-                                key_determines,
-                                sorted_by,
-                                partition_by,
-                                layout,
-                                output,
-                            }) => databases::add_table(
-                                &workspace_id,
-                                db_flag.as_deref().or(database.as_deref()),
-                                &table,
-                                &schema,
-                                &key,
-                                &key_determines,
-                                &sorted_by,
-                                &partition_by,
-                                layout.as_deref(),
-                                &output,
-                            ),
-                            Some(DatabaseTablesCommands::Show {
-                                table,
-                                database: db_flag,
-                                output,
-                            }) => tables::show(
-                                &workspace_id,
-                                db_flag.as_deref().or(database.as_deref()),
-                                &table,
-                                &output,
-                            ),
-                            Some(DatabaseTablesCommands::Load {
-                                database: db_flag,
-                                table,
-                                schema,
-                                file,
-                                url,
-                                upload_id,
-                                result_id,
-                                append,
-                                mode,
-                                format,
-                                key,
-                                retry_timeout,
-                            }) => databases::tables_load(
-                                &workspace_id,
-                                db_flag.as_deref().or(database.as_deref()),
-                                &table,
-                                Some(schema.as_str()),
-                                file.as_deref(),
-                                url.as_deref(),
-                                upload_id.as_deref(),
-                                result_id.as_deref(),
-                                append,
-                                mode.as_deref(),
-                                format.as_deref(),
-                                &key,
-                                retry_timeout,
-                            ),
-                            Some(DatabaseTablesCommands::Delete {
-                                database: db_flag,
-                                table,
-                                schema,
-                            }) => databases::tables_delete(
-                                &workspace_id,
-                                db_flag.as_deref().or(database.as_deref()),
-                                &table,
-                                Some(schema.as_str()),
-                            ),
-                            None => {
-                                if let Some(ref db) = database {
-                                    databases::tables_list(
-                                        &workspace_id,
-                                        Some(db.as_str()),
-                                        None,
-                                        None,
-                                        None,
-                                        None,
-                                        group_output.as_deref().unwrap_or("table"),
-                                    )
-                                } else {
-                                    use clap::CommandFactory;
-                                    let mut cmd = Cli::command();
-                                    cmd.build();
-                                    cmd.find_subcommand_mut("databases")
-                                        .expect("databases subcommand not found")
-                                        .find_subcommand_mut("tables")
-                                        .expect("tables subcommand not found")
-                                        .print_help()
-                                        .expect("failed to print help");
-                                }
-                            }
-                        },
+                        }
                         Some(DatabasesCommands::Context { database, command }) => {
                             // The context endpoints take the database id as a path
                             // segment; resolve a catalog/name flag to it first. The
