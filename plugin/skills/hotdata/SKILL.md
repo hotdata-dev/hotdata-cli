@@ -281,12 +281,13 @@ hotdata databases query status <query_run_id>
 
 ### Streams (`streams`)
 
-A stream is a table you post JSON rows to without declaring its columns: its **first request sets the columns** (each key becomes a column typed from its values; each key inside an object field also gets a `field.key` column). Use it for spans, logs and events. Available only where streams are enabled; elsewhere every `streams` command fails with "streams aren't enabled for this workspace".
+A stream is a table you post JSON rows to without declaring its columns: its **first request sets the columns** (each key becomes a column typed from its values; each key inside an object field also gets a `field.key` column). Use it for spans, logs and events. Streams are on by default; in a workspace where they are turned off, every `streams` command fails with "streams aren't enabled for this workspace".
 
 ```
 hotdata streams create --table <table> [--schema <schema>] [-d <database>] [--time-column <field> --time-unit ns|us|ms|s|rfc3339] [--column <name>:<type>[:<role>][:indexed] ...] [--retention-days <n>] [-o table|json|yaml]
 hotdata streams show <stream_id> [-o table|json|yaml]
 hotdata streams append <stream_id> [--file <path>] [-o table|json|yaml]   # no --file: reads stdin
+hotdata streams update <stream_id> --index <column> [--index <column> ...] [-o table|json|yaml]
 hotdata streams remove <stream_id>
 ```
 - **There is no `streams list`** (no API for it). `create` prints the id (`strm…`); keep it.
@@ -294,6 +295,7 @@ hotdata streams remove <stream_id>
 - `--column` defines a column up front, repeatable: types `string`, `int64`, `float64`, `boolean`, `timestamp(ns|us|ms|s)`, `list<T>`, `map<T>`; roles `large_text` (string only) or `normal`; `indexed` adds a text index for `has_tokens` (string only), `noindex` keeps a column out of the default index. The type may be omitted (`Body:large_text`). `--retention-days` is stored, not yet enforced.
 - `append` reads a JSON array, one object, or JSON Lines, from `--file` or stdin (`my-generator | hotdata streams append strm…`). It splits rows into requests under the 64 MiB limit, retries `429`/`503`/`409 RESOURCE_LOCKED`, and on a pipe sends rows after 1 s without new input or at most 5 s after they arrive. On a pipe the first request holds only the first seconds' rows, and it sets the columns: declare columns later rows carry with `create --column`. On a dropped connection the last request may or may not have landed: check `streams show` before resending. Rows are sent as written (key order kept). After the first request, a field with no column, or a wrong-typed value, lands in the `_extra` column.
 - `show` reports `status` (`waiting_for_data` until the first rows, then `active`), `rows`, pending bytes and the columns. Query the table like any other: `hotdata query "SELECT … FROM <schema>.<table>"`.
+- `update --index` adds a text index to `large_text` columns of a stream that already has rows (a `409` means it has no columns yet). An index can't be removed; at most 4 per stream by default. Older rows are indexed in the background: `show` marks the column `yes (backfilling)` until done; searches return the same rows meanwhile, only slower.
 - `remove` deletes the stream, its table and all its rows (no prompt). A `409` means the table is busy: retry.
 
 ### Jobs

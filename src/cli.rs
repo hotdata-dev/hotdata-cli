@@ -170,7 +170,6 @@ pub enum Commands {
     /// A stream is a table whose first rows set its columns: each key becomes
     /// a column typed from its values. Create one, then append rows from a
     /// file or a pipe. There is no `list`: keep the id `create` prints.
-    /// Available where streams are enabled.
     Streams {
         /// Workspace ID for this command only (defaults to the current workspace; switch with `workspaces use`)
         #[arg(long, short = 'w', global = true)]
@@ -362,6 +361,10 @@ mod tests {
             "rows.jsonl"
         ]));
         assert!(parses(&["streams", "remove", "strm1"]));
+        assert!(parses(&[
+            "streams", "update", "strm1", "--index", "Body", "--index", "Output"
+        ]));
+        assert!(!parses(&["streams", "update", "strm1"]));
         // A time column needs its unit and the other way round; units and
         // column hints are checked before any request.
         assert!(!parses(&[

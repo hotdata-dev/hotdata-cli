@@ -2,7 +2,7 @@
 //!
 //! A stream's first request sets its columns from its rows. The verbs map one
 //! to one onto the streams API: create under `/v1/databases/{id}/streams`, and
-//! show, append and remove under `/v1/streams/{stream_id}`. There is no list
+//! show, append, update and remove under `/v1/streams/{stream_id}`. There is no list
 //! endpoint, so `create` prints the stream id for the user to keep.
 //!
 //! Requests go through the seam's raw helpers rather than the SDK's generated
@@ -114,6 +114,26 @@ pub enum StreamsCommands {
         output: String,
     },
 
+    /// Add a text index to columns of a stream that already has rows
+    ///
+    /// Only a large_text column can be indexed, and an index cannot be
+    /// removed. Rows stored from then on are indexed at once; older rows are
+    /// indexed in the background, and `show` marks the column `backfilling`
+    /// until they are. Searches return the same rows either way, only slower
+    /// until then. A stream indexes at most 4 columns by default.
+    Update {
+        /// Stream id (`strm…`, printed by `hotdata streams create`)
+        id: String,
+
+        /// Column to add a text index to; repeat for more
+        #[arg(long = "index", value_name = "COLUMN", required = true)]
+        index: Vec<String>,
+
+        /// Output format
+        #[arg(long = "output", short = 'o', default_value = "table", value_parser = ["table", "json", "yaml"])]
+        output: String,
+    },
+
     /// Remove a stream, with its table and all its rows
     Remove {
         /// Stream id (`strm…`, printed by `hotdata streams create`)
@@ -149,6 +169,7 @@ pub fn dispatch(workspace_id: &str, command: StreamsCommands) {
         StreamsCommands::Append { id, file, output } => {
             append(workspace_id, &id, file.as_deref(), &output)
         }
+        StreamsCommands::Update { id, index, output } => update(workspace_id, &id, &index, &output),
         StreamsCommands::Remove { id } => remove(workspace_id, &id),
     }
 }
@@ -333,6 +354,19 @@ fn get_stream(api: &Api, id: &str) -> Result<Value, ApiError> {
     parse_json(&send(api, Method::GET, &stream_path(id), None)?)
 }
 
+/// The body of an update: a text index on each named column.
+fn update_body(columns: &[String]) -> Value {
+    let columns: Vec<Value> = columns
+        .iter()
+        .map(|name| json!({ "name": name, "indexed": true }))
+        .collect();
+    json!({ "columns": columns })
+}
+
+fn update_stream(api: &Api, id: &str, body: &Value) -> Result<Value, ApiError> {
+    parse_json(&send(api, Method::PATCH, &stream_path(id), Some(body))?)
+}
+
 fn delete_stream(api: &Api, id: &str) -> Result<(), ApiError> {
     send(api, Method::DELETE, &stream_path(id), None).map(|_| ())
 }
@@ -355,7 +389,7 @@ fn print_error(e: &ApiError) {
         );
         eprintln!(
             "{}",
-            "Streams are available only where they are enabled. To ask for them, run \
+            "Streams are turned off for this workspace. To ask for them, run \
              `hotdata support report`."
                 .dark_grey()
         );
@@ -723,6 +757,8 @@ struct Column {
     column_type: Option<String>,
     role: Option<String>,
     indexed: Option<bool>,
+    /// The column's index is still being built for rows stored before it.
+    backfilling: Option<bool>,
 }
 
 /// The fields of a stream the CLI displays. A field this build does not know
@@ -815,7 +851,12 @@ fn column_rows(columns: &[Column]) -> Vec<Vec<String>> {
                 c.name.clone(),
                 or_dash(&c.column_type),
                 or_dash(&c.role),
-                if c.indexed == Some(true) { "yes" } else { "" }.to_string(),
+                match (c.indexed, c.backfilling) {
+                    (Some(true), Some(true)) => "yes (backfilling)",
+                    (Some(true), _) => "yes",
+                    _ => "",
+                }
+                .to_string(),
             ]
         })
         .collect()
@@ -1021,6 +1062,35 @@ fn append(workspace_id: &str, id: &str, file: Option<&str>, output: &str) {
         println!("These rows set the stream's columns:");
         crate::output::table::print(&COLUMN_HEADERS, &column_rows(&columns));
     }
+}
+
+fn update(workspace_id: &str, id: &str, columns: &[String], output: &str) {
+    use crossterm::style::Stylize;
+    let id = checked_id(id);
+    let api = Api::new(Some(workspace_id));
+    let stream = match update_stream(&api, id, &update_body(columns)) {
+        Ok(stream) => stream,
+        Err(e) => {
+            print_error(&e);
+            if matches!(&e, ApiError::Status { status, .. } if *status == StatusCode::CONFLICT) {
+                eprintln!(
+                    "{}",
+                    "The stream has no columns yet, or it changed during the update. \
+                     Append rows first, or retry shortly."
+                        .dark_grey()
+                );
+            }
+            std::process::exit(1);
+        }
+    };
+    if output != "table" {
+        return print_value(&stream, output);
+    }
+    println!(
+        "{}",
+        format!("Text index added to {}.", columns.join(", ")).green()
+    );
+    print_stream(&Stream::from_value(&stream).unwrap_or_else(|e| e.exit()));
 }
 
 fn remove(workspace_id: &str, id: &str) {
@@ -1486,6 +1556,41 @@ mod tests {
             lines.contains(&"time column:  _ingested_at (set by Hotdata)".to_string()),
             "{lines:?}"
         );
+    }
+
+    #[test]
+    fn update_patches_a_text_index_onto_each_column() {
+        let mut server = mockito::Server::new();
+        let mut updated = stream_json("active");
+        updated["columns"] = json!([
+            {"name": "Body", "type": "string", "role": "large_text", "indexed": true, "backfilling": true}
+        ]);
+        let mock = server
+            .mock("PATCH", format!("/v1/streams/{ID}").as_str())
+            .match_body(mockito::Matcher::Json(json!({
+                "columns": [{"name": "Body", "indexed": true}, {"name": "Output", "indexed": true}]
+            })))
+            .with_status(200)
+            .with_body(updated.to_string())
+            .create();
+        let body = update_body(&["Body".to_string(), "Output".to_string()]);
+        let stream = Stream::from_value(&update_stream(&api(&server), ID, &body).unwrap()).unwrap();
+        mock.assert();
+        let rows = column_rows(stream.columns.as_deref().unwrap());
+        assert_eq!(rows[0][3], "yes (backfilling)");
+    }
+
+    #[test]
+    fn update_reports_a_stream_without_columns() {
+        let mut server = mockito::Server::new();
+        let _mock = server
+            .mock("PATCH", format!("/v1/streams/{ID}").as_str())
+            .with_status(409)
+            .with_body(r#"{"error":{"message":"no columns yet","code":"CONFLICT"}}"#)
+            .create();
+        let err =
+            update_stream(&api(&server), ID, &update_body(&["Body".to_string()])).unwrap_err();
+        assert!(matches!(err, ApiError::Status { status, .. } if status == StatusCode::CONFLICT));
     }
 
     #[test]
