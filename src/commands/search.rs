@@ -67,7 +67,8 @@ pub enum SearchCommands {
         #[arg(long = "vector-precision", value_parser = ["float64", "float32", "float16", "float8", "int8"])]
         vector_precision: Option<String>,
 
-        /// Embedding provider ID (vector over a text column → auto-embeddings)
+        /// Embedding provider ID for a vector index on a text column, which is auto-embedded
+        /// server-side. Omit it to use the built-in provider (`search embeddings list`)
         #[arg(long = "provider")]
         provider: Option<String>,
 
