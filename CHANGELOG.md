@@ -1,3 +1,21 @@
+## [0.48.0] - 2026-12-11
+
+### 🚀 Features
+
+- *(host)* Add manage host to switch hosts (#399)
+- *(streams)* Add streams create, show, append, update and remove (#402)
+
+### 🐛 Bug Fixes
+
+- *(deps)* Bump vulnerable crates in Cargo.lock (#382)
+- *(errors)* Print a trace ID when the API returns a server error (#384)
+- *(scripts)* Run check-skills under bash 3.2 (#398)
+- Clearer hints and flags found in the 0.48.0 end-to-end run (#404)
+
+### 💼 Other
+
+- *(deps)* Bump self_update to 1.3 to drop vulnerable quick-xml (#381)
+- *(plugin)* Use the redesigned hotdata mark for the plugin icon (#403)
 ## [0.47.0] - 2026-11-23
 
 ### 🚀 Features
