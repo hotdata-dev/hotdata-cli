@@ -358,7 +358,7 @@ pub enum DatabaseTablesCommands {
     /// List tables in an instant database
     List {
         /// Database id or name (this command only; defaults to the current database)
-        #[arg(long)]
+        #[arg(long, short = 'd')]
         database: Option<String>,
 
         /// Filter by schema name (supports % wildcards)
@@ -393,7 +393,7 @@ pub enum DatabaseTablesCommands {
         table: String,
 
         /// Database id or name (this command only; defaults to the current database)
-        #[arg(long)]
+        #[arg(long, short = 'd')]
         database: Option<String>,
 
         /// Schema for a bare table name (default: public)
@@ -441,8 +441,14 @@ pub enum DatabaseTablesCommands {
 
     /// Show column definitions for a table
     Show {
-        /// Table as catalog.schema.table (or schema.table with an active database)
+        /// Table as `table` (public schema), `schema.table`, or
+        /// `catalog.schema.table`. The first two are read in --database, else
+        /// the current database
         table: String,
+
+        /// Database id or name (this command only; defaults to the current database)
+        #[arg(long, short = 'd')]
+        database: Option<String>,
 
         /// Output format
         #[arg(long = "output", short = 'o', default_value = "table", value_parser = ["table", "json", "yaml"])]
@@ -453,7 +459,7 @@ pub enum DatabaseTablesCommands {
     /// table, replacing it, appending, or matching rows by key
     Load {
         /// Database id or name (this command only; defaults to the current database)
-        #[arg(long)]
+        #[arg(long, short = 'd')]
         database: Option<String>,
 
         /// Table name
@@ -520,7 +526,7 @@ pub enum DatabaseTablesCommands {
     #[command(name = "remove")]
     Delete {
         /// Database id or name (this command only; defaults to the current database)
-        #[arg(long)]
+        #[arg(long, short = 'd')]
         database: Option<String>,
 
         /// Table name, `schema.table`, or `catalog.schema.table` (the catalog
@@ -703,6 +709,19 @@ impl From<hotdata::models::DatabaseSummary> for DatabaseSummary {
 /// mapped into the CLI's `Database`.
 pub(crate) fn get_database(api: &Api, id: &str) -> Result<Database, ApiError> {
     block(api.client().databases().get(id)).map(Database::from)
+}
+
+/// The catalog names a query in this database can use without attaching
+/// anything: its own catalog and the aliases of what is attached to it. Empty
+/// when the database can't be read.
+pub(crate) fn catalogs_in_scope(api: &Api, id: &str) -> Vec<String> {
+    let Ok(db) = get_database(api, id) else {
+        return Vec::new();
+    };
+    db.default_catalog
+        .into_iter()
+        .chain(db.attachments.into_iter().filter_map(|a| a.alias))
+        .collect()
 }
 
 /// Drain every page of the paginated databases list into the full set of

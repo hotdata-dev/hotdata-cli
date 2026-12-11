@@ -368,7 +368,11 @@ pub fn ensure_access_token(
     let _lock = config::lock_file("session.lock");
 
     let now = now_unix();
-    if let Some(session) = load_session() {
+    let stored = load_session();
+    // Whether there was a session to lose: without one, the user never logged
+    // in to this host, and "expired" would send them looking for a problem.
+    let had_session = stored.is_some();
+    if let Some(session) = stored {
         // Re-check after acquiring the lock: another process may have
         // refreshed while we waited — reuse its token instead of spending
         // (and potentially invalidating) the shared refresh token again.
@@ -417,7 +421,11 @@ pub fn ensure_access_token(
         return Ok(api_key.to_string());
     }
 
-    Err("session expired or revoked".into())
+    if had_session {
+        Err("session expired or revoked".into())
+    } else {
+        Err("not logged in".into())
+    }
 }
 
 /// The credential source the [`CliTokenProvider`] serves bearers from: the
@@ -976,7 +984,16 @@ mod tests {
         let (_tmp, _guard) = with_temp_config_dir();
         let profile = mock_profile("http://127.0.0.1:1");
         let err = ensure_access_token(&profile, None).unwrap_err();
-        assert!(err.contains("session"), "got: {err}");
+        assert_eq!(err, "not logged in");
+    }
+
+    #[test]
+    fn ensure_says_expired_when_a_dead_session_was_stored() {
+        let (_tmp, _guard) = with_temp_config_dir();
+        save_session(&cached_session(-10, -10)).unwrap();
+        let profile = mock_profile("http://127.0.0.1:1");
+        let err = ensure_access_token(&profile, None).unwrap_err();
+        assert_eq!(err, "session expired or revoked");
     }
 
     // --- ensure_access_token: --api-key (Flag source) overrides cache ---

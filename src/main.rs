@@ -405,9 +405,16 @@ fn main() {
                                 layout.as_deref(),
                                 &output,
                             ),
-                            Some(DatabaseTablesCommands::Show { table, output }) => {
-                                tables::show(&workspace_id, &table, &output)
-                            }
+                            Some(DatabaseTablesCommands::Show {
+                                table,
+                                database: db_flag,
+                                output,
+                            }) => tables::show(
+                                &workspace_id,
+                                db_flag.as_deref().or(database.as_deref()),
+                                &table,
+                                &output,
+                            ),
                             Some(DatabaseTablesCommands::Load {
                                 database: db_flag,
                                 table,

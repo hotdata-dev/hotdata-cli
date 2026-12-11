@@ -99,7 +99,7 @@ Returns workspaces with `current`, `public_id`, `name`, `active`, `favorite`, `p
 - **"json in any shape" is the CLI's doing, not the API's.** `--file`/`--url` reshape an array or a pretty-printed document into newline-delimited json locally. The load API and the SDKs accept **newline-delimited json only** (`format: "json"`), so code that moves off the CLI must convert the file itself.
 - **Two json sources are refused before anything uploads — do not retry them unchanged.** `one object per row` means a row is a scalar or a list: reshape the file so every row is an object. `carries no json rows` means the source is `[]` or empty: there is nothing to load.
 
-**Current database:** `hotdata databases use <id>` saves the current database to config (see [Current workspace and database](#current-workspace-and-database)). `databases tables list`/`load`/`remove`, `databases queries`/`results`, and all `databases context` commands default to the current database; pass **`--database <id>`** to target another database for that command only (on `queries`, `results`, and `context`, a database name or catalog alias works too). (`databases tables show` instead takes a fully-qualified `catalog.schema.table`.)
+**Current database:** `hotdata databases use <id>` saves the current database to config (see [Current workspace and database](#current-workspace-and-database)). `databases tables list`/`load`/`remove`, `databases queries`/`results`, and all `databases context` commands default to the current database; pass **`--database <id>`** (or `-d`) to target another database for that command only (on `queries`, `results`, and `context`, a database name or catalog alias works too). `databases tables show` takes `table` (public schema), `schema.table` (both read in `--database` or the current database), or `catalog.schema.table`.
 
 **Always select databases by id** (`dbid...`, from `databases list`). Display names and catalog aliases are not unique — several databases can share a name, and a fork answers to the same catalog as its source — so name-based selection is ambiguous.
 
@@ -219,7 +219,7 @@ Do **not** export a database to parquet just to query it — attach is the live 
 
 ```
 hotdata databases tables list [--database <id>] [--workspace-id <workspace_id>] [--schema <pattern>] [--table <pattern>] [--limit <int>] [--cursor <cursor>] [--output table|json|yaml]
-hotdata databases tables show <catalog.schema.table|schema.table> [--output table|json|yaml]
+hotdata databases tables show <table|schema.table|catalog.schema.table> [-d|--database <id>] [--output table|json|yaml]
 ```
 
 **`databases tables list`**
