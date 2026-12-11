@@ -1033,6 +1033,43 @@ impl Api {
         })
     }
 
+    /// `POST {base}/v1{path}` with a body that is already JSON text, returning
+    /// the raw status, headers and body text like [`send_raw`](Self::send_raw).
+    ///
+    /// For callers that send rows as the text they were read as: a body built
+    /// through `serde_json::Value` would sort each object's keys and round wide
+    /// numbers (`hotdata streams append`, whose first request sets a table's
+    /// columns from its rows).
+    pub fn post_json_text(
+        &self,
+        path: &str,
+        body: Vec<u8>,
+    ) -> Result<(reqwest::StatusCode, reqwest::header::HeaderMap, String), ApiError> {
+        let cfg = self.client.configuration();
+        let url = format!("{}/v1{path}", cfg.base_path);
+        let database_id = self.database_id.clone();
+        rt().block_on(async move {
+            let mut req = cfg
+                .client
+                .request(reqwest::Method::POST, &url)
+                .header(reqwest::header::CONTENT_TYPE, "application/json")
+                .body(body);
+            req = apply_seam_headers(req, cfg, database_id.as_deref()).await;
+
+            let resp = req
+                .send()
+                .await
+                .map_err(|e| ApiError::Transport(format!("error connecting to API: {e}")))?;
+            let status = resp.status();
+            let headers = resp.headers().clone();
+            let body = resp
+                .text()
+                .await
+                .map_err(|e| ApiError::Transport(format!("error connecting to API: {e}")))?;
+            Ok((status, headers, body))
+        })
+    }
+
     /// Open a persisted result once it is ready, waiting if it is still being
     /// written.
     ///

@@ -737,6 +737,13 @@ fn main() {
                 let workspace_id = resolve_workspace(workspace_id);
                 commands::rollups::dispatch(&workspace_id, command);
             }
+            Commands::Streams {
+                workspace_id,
+                command,
+            } => {
+                let workspace_id = resolve_workspace(workspace_id);
+                commands::streams::dispatch(&workspace_id, command);
+            }
             Commands::Manage { command } => match command {
                 cli::ManageCommands::Usage {
                     since,

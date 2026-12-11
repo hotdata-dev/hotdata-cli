@@ -7,6 +7,7 @@ use crate::commands::query::QueryCommands;
 use crate::commands::rollups::RollupsCommands;
 use crate::commands::search::SearchCommands;
 use crate::commands::skill::SkillCommands;
+use crate::commands::streams::StreamsCommands;
 use crate::commands::support::SupportCommands;
 use crate::commands::workspace::WorkspaceCommands;
 use clap::Subcommand;
@@ -164,6 +165,21 @@ pub enum Commands {
         command: RollupsCommands,
     },
 
+    /// Streams — post JSON rows to a table without declaring its columns
+    ///
+    /// A stream is a table whose first rows set its columns: each key becomes
+    /// a column typed from its values. Create one, then append rows from a
+    /// file or a pipe. There is no `list`: keep the id `create` prints.
+    /// Available where streams are enabled.
+    Streams {
+        /// Workspace ID for this command only (defaults to the current workspace; switch with `workspaces use`)
+        #[arg(long, short = 'w', global = true)]
+        workspace_id: Option<String>,
+
+        #[command(subcommand)]
+        command: StreamsCommands,
+    },
+
     /// Account, configuration, and CLI maintenance
     Manage {
         #[command(subcommand)]
@@ -309,6 +325,84 @@ mod tests {
         assert!(parses(&["rollups", "window", "public.requests", "6h"]));
         assert!(parses(&["rollups", "remove", "rlup1", "-d", "demo"]));
         assert!(!parses(&["rollups", "window", "public.requests"]));
+    }
+
+    #[test]
+    fn streams_verbs_parse() {
+        assert!(parses(&[
+            "streams",
+            "create",
+            "--table",
+            "traces",
+            "--schema",
+            "otel",
+            "-d",
+            "demo",
+            "--time-column",
+            "Timestamp",
+            "--time-unit",
+            "ns",
+            "--column",
+            "Body:string:large_text:indexed",
+            "--column",
+            "Duration:int64",
+            "--retention-days",
+            "30",
+            "-o",
+            "json",
+        ]));
+        assert!(parses(&["streams", "create", "--table", "logs"]));
+        assert!(parses(&["streams", "show", "strm1", "-o", "yaml"]));
+        assert!(parses(&["streams", "append", "strm1"]));
+        assert!(parses(&[
+            "streams",
+            "append",
+            "strm1",
+            "--file",
+            "rows.jsonl"
+        ]));
+        assert!(parses(&["streams", "remove", "strm1"]));
+        // A time column needs its unit and the other way round; units and
+        // column hints are checked before any request.
+        assert!(!parses(&[
+            "streams",
+            "create",
+            "--table",
+            "t",
+            "--time-column",
+            "ts"
+        ]));
+        assert!(!parses(&[
+            "streams",
+            "create",
+            "--table",
+            "t",
+            "--time-unit",
+            "ms"
+        ]));
+        assert!(!parses(&[
+            "streams",
+            "create",
+            "--table",
+            "t",
+            "--time-column",
+            "ts",
+            "--time-unit",
+            "days"
+        ]));
+        assert!(!parses(&[
+            "streams", "create", "--table", "t", "--column", "x:text"
+        ]));
+        assert!(!parses(&[
+            "streams",
+            "create",
+            "--table",
+            "t",
+            "--retention-days",
+            "0"
+        ]));
+        assert!(!parses(&["streams", "create"]));
+        assert!(!parses(&["streams", "list"]));
     }
 
     #[test]

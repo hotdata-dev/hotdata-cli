@@ -20,6 +20,7 @@ pub mod run;
 pub mod schema_form;
 pub mod search;
 pub mod skill;
+pub mod streams;
 pub mod support;
 pub mod tables;
 pub mod update;

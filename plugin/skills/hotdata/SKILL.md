@@ -1,6 +1,6 @@
 ---
 name: hotdata
-description: Use this skill when the user wants to run core hotdata CLI commands — auth, workspaces, instant databases, tables, SQL queries and writes, database context (context:DATAMODEL), jobs, datasources/ingests/runs (pull external data), and skill install. Activate for "run hotdata", "list workspaces", "list databases", "instant database", "load parquet", "list tables", "show table columns", "execute a query", "insert rows", "database context", "context:DATAMODEL", "ingest", "datasource", "ingest run", "show a run", "schedule an ingest", "import data from", "connect a data source", "connector", "pull data from postgres/mysql/an API/S3 buckets/Iceberg", or general Hotdata CLI usage. This skill bundles three specialized guides under subskills/, loaded on demand: read subskills/search/SKILL.md for full-text/vector search and retrieval indexes, subskills/analytics/SKILL.md for OLAP analytics, query history, stored results, and Chain materializations, and subskills/geospatial/SKILL.md for geospatial/GIS.
+description: Use this skill when the user wants to run core hotdata CLI commands — auth, workspaces, instant databases, tables, SQL queries and writes, database context (context:DATAMODEL), jobs, datasources/ingests/runs (pull external data), and skill install. Activate for "run hotdata", "list workspaces", "list databases", "instant database", "load parquet", "list tables", "show table columns", "execute a query", "insert rows", "database context", "context:DATAMODEL", "ingest", "datasource", "ingest run", "show a run", "schedule an ingest", "import data from", "connect a data source", "connector", "stream", "append rows", "post spans/logs", "pull data from postgres/mysql/an API/S3 buckets/Iceberg", or general Hotdata CLI usage. This skill bundles three specialized guides under subskills/, loaded on demand: read subskills/search/SKILL.md for full-text/vector search and retrieval indexes, subskills/analytics/SKILL.md for OLAP analytics, query history, stored results, and Chain materializations, and subskills/geospatial/SKILL.md for geospatial/GIS.
 version: 0.47.0
 ---
 
@@ -24,7 +24,7 @@ This is the only top-level hotdata skill. Three specialized guides ship **bundle
 | OLAP SQL, aggregations, query/results history, Chain materializations, sorted indexes, rollups (`hotdata rollups`) | [`subskills/analytics/SKILL.md`](subskills/analytics/SKILL.md) | Analytics |
 | PostGIS-style `ST_*`, WKB geometry, spatial joins, GIS | [`subskills/geospatial/SKILL.md`](subskills/geospatial/SKILL.md) | Geospatial |
 
-Everything else — auth, workspaces, databases, tables, basic `query`, context, jobs, ingest sources/ingest/run — is in this file. The three sub-skills are referred to below by name (**`hotdata-search`**, **`hotdata-analytics`**, **`hotdata-geospatial`**); each name means the bundled file above, loaded on demand.
+Everything else — auth, workspaces, databases, tables, basic `query`, context, streams, jobs, ingest sources/ingest/run — is in this file. The three sub-skills are referred to below by name (**`hotdata-search`**, **`hotdata-analytics`**, **`hotdata-geospatial`**); each name means the bundled file above, loaded on demand.
 
 ## Authentication
 
@@ -278,6 +278,23 @@ hotdata databases query status <query_run_id>
 - **Rollups.** When a table the query read has a rollup, the table footer ends with `[rollup: used|not_matched|not_ready|unavailable]` and `-o json` carries a `rollup` field; neither appears otherwise. A table with a rollup refuses SQL `UPDATE`/`DELETE` (`409 ROLLUP_COVERAGE_EDIT`). Creating and managing rollups (`hotdata rollups`): **`hotdata-analytics`** skill.
 - **OLAP** (aggregations, history, Chain, sorted indexes, rollups): **`hotdata-analytics`** skill.
 - **Search** (BM25, vector): **`hotdata-search`** skill.
+
+### Streams (`streams`)
+
+A stream is a table you post JSON rows to without declaring its columns: its **first request sets the columns** (each key becomes a column typed from its values; each key inside an object field also gets a `field.key` column). Use it for spans, logs and events. Available only where streams are enabled; elsewhere every `streams` command fails with "streams aren't enabled for this workspace".
+
+```
+hotdata streams create --table <table> [--schema <schema>] [-d <database>] [--time-column <field> --time-unit ns|us|ms|s|rfc3339] [--column <name>:<type>[:<role>][:indexed] ...] [--retention-days <n>] [-o table|json|yaml]
+hotdata streams show <stream_id> [-o table|json|yaml]
+hotdata streams append <stream_id> [--file <path>] [-o table|json|yaml]   # no --file: reads stdin
+hotdata streams remove <stream_id>
+```
+- **There is no `streams list`** (no API for it). `create` prints the id (`strm…`); keep it.
+- `create` defaults to the current database. The table must not exist yet. `--time-column` and `--time-unit` go together; without them Hotdata adds `_ingested_at` (request arrival time). Every row must carry the time column, within 1970–2200 in its unit.
+- `--column` defines a column up front, repeatable: types `string`, `int64`, `float64`, `boolean`, `timestamp(ns|us|ms|s)`, `list<T>`, `map<T>`; roles `large_text` or `normal`; `indexed` adds a text index for `has_tokens` (string only). The type may be omitted (`Body:large_text`). `--retention-days` is stored, not yet enforced.
+- `append` reads a JSON array, one object, or JSON Lines, from `--file` or stdin (`my-generator | hotdata streams append strm…`). It splits rows into requests under the 64 MiB limit, retries `429`, and on a pipe sends rows after 1 s without new input. Rows are sent as written (key order kept). After the first request, a field with no column, or a wrong-typed value, lands in the `_extra` column.
+- `show` reports `status` (`waiting_for_data` until the first rows, then `active`), `rows`, pending bytes and the columns. Query the table like any other: `hotdata query "SELECT … FROM <schema>.<table>"`.
+- `remove` deletes the stream, its table and all its rows (no prompt). A `409` means the table is busy: retry.
 
 ### Jobs
 ```
