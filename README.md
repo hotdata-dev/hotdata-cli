@@ -190,6 +190,26 @@ Creating a rollup restricts writes to its table: rows older than the window
 changed or deleted. Appends always work. See the
 [rollups guide](https://www.hotdata.dev/docs/rollups) for the details.
 
+## Streams
+
+A stream is a table you post JSON rows to without declaring its columns. The
+first rows set the columns. Use it for spans, logs, and events.
+
+```sh
+hotdata streams create --table traces --time-column Timestamp --time-unit ns
+# Stream created: strm...
+
+my-generator | hotdata streams append strm...    # or: --file rows.jsonl
+hotdata query "SELECT count(*) FROM public.traces"
+```
+
+- `append` reads a JSON array, one object, or JSON Lines. It splits large
+  input into requests under the 64 MiB limit.
+- `--column name:type[:role][:indexed]` defines a column before the first rows.
+- `streams update <id> --index <column>` adds a text index to a `large_text`
+  column of a stream that already has rows.
+- There is no `streams list`, so keep the id that `create` prints.
+
 ## Your current workspace and database
 
 Most commands run against your *current* workspace and database, so you don't
@@ -324,6 +344,11 @@ For what the plugin runs, sends, and fetches, see
 | `rollups rebuild` | Build a rollup again (after its table was replaced, or a failed build) |
 | `rollups window` | Set how long a table's rows stay editable after their time |
 | `rollups remove` | Remove a rollup; the table does not change |
+| `streams create` | Create a stream: a table whose first rows set its columns |
+| `streams show` | Show a stream: its table, status, row count, and columns |
+| `streams append` | Append JSON rows to a stream from a file or stdin |
+| `streams update` | Add a text index to columns of a stream |
+| `streams remove` | Remove a stream, with its table and all its rows |
 | `manage usage` | Show workspace usage: queries, bytes scanned, stored bytes |
 | `manage host` | Pick the saved default host (hosted, staging, local, self-hosted) |
 | `manage host use [<name>]` | Switch the saved default host |
