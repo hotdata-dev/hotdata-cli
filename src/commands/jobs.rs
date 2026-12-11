@@ -95,7 +95,7 @@ pub fn get(job_id: &str, workspace_id: &str, format: &str) {
         "json" => println!("{}", serde_json::to_string_pretty(&job).unwrap()),
         "yaml" => print!("{}", serde_yaml::to_string(&job).unwrap()),
         "table" => {
-            use crossterm::style::Stylize;
+            use crate::style::Stylize;
             let label = |l: &str| format!("{:<12}", l).dark_grey().to_string();
             let status_colored = match job.status.as_str() {
                 "succeeded" => job.status.green().to_string(),
@@ -196,7 +196,7 @@ pub fn list(
         "yaml" => print!("{}", serde_yaml::to_string(&jobs).unwrap()),
         "table" => {
             if jobs.is_empty() {
-                use crossterm::style::Stylize;
+                use crate::style::Stylize;
                 let msg = if !all && status.is_none() {
                     "No active jobs found."
                 } else {

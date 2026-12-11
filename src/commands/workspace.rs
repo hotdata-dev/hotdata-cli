@@ -115,7 +115,7 @@ pub fn set(workspace_id: Option<&str>) {
         std::process::exit(1);
     }
 
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
     println!("{}", "Switched workspace".green());
     println!("id:   {}", chosen.public_id);
     println!("name: {}", chosen.name);
@@ -150,7 +150,7 @@ pub fn list(format: &str) {
         }
         "table" => {
             if workspaces.is_empty() {
-                use crossterm::style::Stylize;
+                use crate::style::Stylize;
                 eprintln!("{}", "No workspaces found.".dark_grey());
             } else {
                 let rows: Vec<Vec<String>> = workspaces

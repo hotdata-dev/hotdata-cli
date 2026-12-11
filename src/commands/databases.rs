@@ -210,7 +210,7 @@ pub enum DatabasesCommands {
 
         /// Database id (or name) to load into. Takes precedence over `--catalog`
         /// and is the unambiguous form when forks share a catalog alias.
-        #[arg(long, conflicts_with = "catalog")]
+        #[arg(long, short = 'd', conflicts_with = "catalog")]
         database: Option<String>,
 
         /// Schema to load into (default: public)
@@ -278,6 +278,10 @@ pub enum DatabasesCommands {
     Tables {
         /// Database id or name — shorthand for `tables list` when no subcommand is given
         database: Option<String>,
+
+        /// Output format for the `tables <database>` shorthand
+        #[arg(long = "output", short = 'o', value_parser = ["table", "json", "yaml"])]
+        output: Option<String>,
 
         #[command(subcommand)]
         command: Option<DatabaseTablesCommands>,
@@ -845,7 +849,7 @@ pub fn resolve_database(api: &Api, id_or_name: &str) -> Database {
     match try_resolve_database(api, id_or_name) {
         Ok(db) => db,
         Err(e) => {
-            use crossterm::style::Stylize;
+            use crate::style::Stylize;
             eprintln!("{}", format!("error: {e}").red());
             std::process::exit(1);
         }
@@ -874,7 +878,7 @@ pub fn resolve_database_preferring_active(api: &Api, key: &str) -> Database {
     match try_resolve_database_preferring_active(api, key) {
         Ok(db) => db,
         Err(e) => {
-            use crossterm::style::Stylize;
+            use crate::style::Stylize;
             eprintln!("{}", format!("error: {e}").red());
             std::process::exit(1);
         }
@@ -1147,7 +1151,7 @@ pub fn add_table(
     layout: Option<&str>,
     output: &str,
 ) {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
 
     // `schema.table` overrides --schema, matching `databases create --table`.
     let (schema, table) = match table.split_once('.') {
@@ -1895,7 +1899,7 @@ pub fn list(workspace_id: &str, format: &str, limit: Option<u32>, cursor: Option
         "yaml" => print!("{}", serde_yaml::to_string(&databases).unwrap()),
         "table" => {
             if databases.is_empty() {
-                use crossterm::style::Stylize;
+                use crate::style::Stylize;
                 eprintln!("{}", "No databases found.".dark_grey());
                 eprintln!(
                     "{}",
@@ -1932,7 +1936,7 @@ pub fn list(workspace_id: &str, format: &str, limit: Option<u32>, cursor: Option
     }
 
     if has_more {
-        use crossterm::style::Stylize;
+        use crate::style::Stylize;
         eprintln!(
             "{}",
             format!(
@@ -2000,7 +2004,7 @@ pub fn get(workspace_id: &str, id_or_name: &str, format: &str) {
         "json" => println!("{}", serde_json::to_string_pretty(&db).unwrap()),
         "yaml" => print!("{}", serde_yaml::to_string(&db).unwrap()),
         "table" => {
-            use crossterm::style::Stylize;
+            use crate::style::Stylize;
             let label = |l: &str| format!("{:<24}", l).dark_grey().to_string();
             println!("{}{}", label("id:"), db.id.clone().dark_cyan());
             if let Some(n) = &db.name {
@@ -2065,7 +2069,7 @@ pub fn get(workspace_id: &str, id_or_name: &str, format: &str) {
 /// are visible inside this database's query scope (cross-database joins
 /// without exporting data). Defaults to the current database.
 pub fn attach(workspace_id: &str, catalog: &str, database: Option<&str>, alias: Option<&str>) {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
 
     let database = resolve_current_database(database, workspace_id);
     let api = Api::new(Some(workspace_id));
@@ -2106,7 +2110,7 @@ pub fn attach(workspace_id: &str, catalog: &str, database: Option<&str>, alias: 
 /// Detach a previously attached database, withdrawing visibility without
 /// deleting anything. Defaults to the current database.
 pub fn detach(workspace_id: &str, catalog: &str, database: Option<&str>) {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
 
     let database = resolve_current_database(database, workspace_id);
     let api = Api::new(Some(workspace_id));
@@ -2204,11 +2208,12 @@ pub fn create(
     if_not_exists: bool,
     format: &str,
 ) {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
 
     let request =
         create_database_typed_request(name, catalog, schema, tables, expires_at, if_not_exists);
 
+    let started = std::time::Instant::now();
     let api = Api::new(Some(workspace_id));
     let resp = if format == "table" {
         block_with_wakeup(
@@ -2284,6 +2289,10 @@ pub fn create(
             if !attached.is_empty() {
                 println!("attached:    {}", attached.join(", ").cyan());
             }
+            println!(
+                "time:        {}",
+                crate::util::format_elapsed(started.elapsed())
+            );
             println!();
             let catalog = result
                 .default_catalog
@@ -2317,7 +2326,7 @@ pub fn create(
 /// for the parquet-backed-source 400, appends a recovery hint. Non-status
 /// (transport) errors fall through to the shared [`ApiError::exit`] path.
 fn fork_error_exit(e: ApiError) -> ! {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
     if let ApiError::Status { ref body, status } = e {
         let msg = crate::util::api_error(body.clone());
         eprintln!("{}", msg.clone().red());
@@ -2348,7 +2357,7 @@ pub fn fork(
     description: Option<&str>,
     format: &str,
 ) {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
 
     let source = resolve_current_database(database, workspace_id);
     let api = Api::new(Some(workspace_id));
@@ -2361,6 +2370,7 @@ pub fn fork(
         description,
     );
 
+    let started = std::time::Instant::now();
     // The copy is synchronous but bucket-internal (server-side object copy, no
     // bytes through the pod), so it rides the default request timeout. Routed
     // through the same typed `databases()` handle as create/get/list/delete.
@@ -2416,6 +2426,10 @@ pub fn fork(
             println!(
                 "expires_at:  {}",
                 result.expires_at.as_deref().unwrap_or("never")
+            );
+            println!(
+                "time:        {}",
+                crate::util::format_elapsed(started.elapsed())
             );
             println!();
             let catalog = result
@@ -2588,7 +2602,7 @@ fn forked_from_row(f: &ForkedFrom) -> String {
 /// lineage tree and the `forked_from:` rows. The id leads: it's the only field
 /// guaranteed present, and the handle every other databases command accepts.
 fn lineage_row(e: &LineageEntry, root: bool) -> String {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
     let mut s = e.database_id.clone().dark_cyan().to_string();
     if let Some(n) = &e.name {
         s.push(' ');
@@ -2867,7 +2881,7 @@ fn render_lineage_tree(
     root_id: &str,
     out: &mut String,
 ) {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
     use std::fmt::Write;
 
     let mut body = lineage_row(&node.entry, node.entry.database_id == root_id);
@@ -2922,7 +2936,7 @@ fn render_lineage_tree(
 }
 
 pub fn unset(workspace_id: &str) {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
     if let Err(e) =
         crate::config::clear_current_database(&crate::config::active_profile_key(), workspace_id)
     {
@@ -2959,7 +2973,7 @@ fn database_exists_or_unverifiable(result: Result<Database, ApiError>) -> Result
 }
 
 pub fn set(workspace_id: &str, id_or_name: &str) {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
     // `set` only writes local config; the GET is just a friendly existence-check.
     // Not an id → fall back to a catalog alias or name match, like `-d`.
     let api = Api::new(Some(workspace_id));
@@ -2987,7 +3001,7 @@ fn resolve_current_database(provided: Option<&str>, workspace_id: &str) -> Strin
     match crate::config::load_current_database(&crate::config::active_profile_key(), workspace_id) {
         Some(id) => id,
         None => {
-            use crossterm::style::Stylize;
+            use crate::style::Stylize;
             eprintln!(
                 "{}",
                 "error: no current database set. Use 'hotdata databases use <id>' or pass a database id.".red()
@@ -2998,7 +3012,7 @@ fn resolve_current_database(provided: Option<&str>, workspace_id: &str) -> Strin
 }
 
 pub fn delete(workspace_id: &str, id_or_name: &str) {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
 
     let api = Api::new(Some(workspace_id));
     let db = resolve_database(&api, id_or_name);
@@ -3057,7 +3071,7 @@ pub fn tables_list(
         "yaml" => print!("{}", serde_yaml::to_string(&rows).unwrap()),
         "table" => {
             if rows.is_empty() {
-                use crossterm::style::Stylize;
+                use crate::style::Stylize;
                 eprintln!("{}", "No tables found.".dark_grey());
             } else {
                 let table_rows: Vec<Vec<String>> = rows
@@ -3079,7 +3093,7 @@ pub fn tables_list(
         _ => unreachable!(),
     }
     if has_more {
-        use crossterm::style::Stylize;
+        use crate::style::Stylize;
         eprintln!(
             "{}",
             format!(
@@ -3107,7 +3121,7 @@ pub fn tables_load(
     key: &[String],
     retry_timeout_secs: u64,
 ) {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
 
     // `--append` predates `--mode` and stays supported; clap keeps them mutually
     // exclusive, so at most one is set.
@@ -3182,13 +3196,21 @@ pub fn tables_load(
 
     let path = managed_table_load_path(&db.default_connection_id, schema, table);
 
+    let started = std::time::Instant::now();
     let spinner = crate::util::spinner("Loading table...");
     let (status, resp_body) =
         post_load_with_retry(&api, &path, &body, retry_timeout_secs, |wait| {
-            spinner.set_message(format!(
-                "Loading table... another load holds the table, retrying in {}s",
+            let msg = format!(
+                "another load holds the table, retrying in {}s",
                 wait.as_secs()
-            ));
+            );
+            // indicatif draws nothing when stderr is not a terminal, so a
+            // piped or scripted caller would otherwise wait in silence.
+            if std::io::IsTerminal::is_terminal(&std::io::stderr()) {
+                spinner.set_message(format!("Loading table... {msg}"));
+            } else {
+                eprintln!("{msg}");
+            }
         })
         .unwrap_or_else(|e| {
             spinner.finish_and_clear();
@@ -3222,6 +3244,10 @@ pub fn tables_load(
     println!("{}", "Table loaded".green());
     println!("full_name: {}", full_name.clone().green());
     println!("rows:      {}", result.row_count);
+    println!(
+        "time:      {}",
+        crate::util::format_elapsed(started.elapsed())
+    );
     println!();
     println!(
         "{}",
@@ -3276,7 +3302,7 @@ pub fn tables_delete(
     table: &str,
     schema: Option<&str>,
 ) {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
 
     let (catalog, schema, table) = split_table_ref(table, schema_name(schema), database)
         .unwrap_or_else(|e| {

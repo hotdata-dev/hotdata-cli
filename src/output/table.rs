@@ -38,7 +38,7 @@ pub fn truncate_array(arr: &[JsonCell]) -> (String, Option<usize>) {
 
 /// Format an array for styled table output.
 fn format_array(arr: &[JsonCell]) -> String {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
     let (formatted, count) = truncate_array(arr);
     match count {
         Some(n) => format!("{formatted} {}", format!("({n} items)").dark_grey()),
@@ -250,15 +250,17 @@ pub fn print(headers: &[&str], rows: &[Vec<String>]) {
     for (i, &w) in widths.iter().enumerate() {
         table.with(Modify::new(Columns::new(i..=i)).with(Width::wrap(w).keep_words(true)));
     }
-    table
-        .with(Modify::new(Segment::all()).with(BorderColor::filled(Color::FG_BRIGHT_BLACK)))
-        .with(Modify::new(Rows::first()).with(Color::FG_GREEN));
+    if crate::style::color_enabled() {
+        table
+            .with(Modify::new(Segment::all()).with(BorderColor::filled(Color::FG_BRIGHT_BLACK)))
+            .with(Modify::new(Rows::first()).with(Color::FG_GREEN));
+    }
 
     println!("{table}");
     if shown < headers.len() {
         // On stderr, like every other note this module's callers print: a
         // `-o table` pipeline must see the table and nothing else.
-        use crossterm::style::Stylize;
+        use crate::style::Stylize;
         eprintln!(
             "{}",
             format!(
@@ -331,10 +333,15 @@ pub fn print_json(headers: &[String], rows: &[Vec<JsonCell>]) {
         table.with(Modify::new(Columns::new(i..=i)).with(Width::wrap(w)));
     }
 
-    table
-        .with(Modify::new(Segment::all()).with(BorderColor::filled(Color::FG_BRIGHT_BLACK)))
-        .with(Modify::new(Rows::first()).with(Color::FG_GREEN));
+    if crate::style::color_enabled() {
+        table
+            .with(Modify::new(Segment::all()).with(BorderColor::filled(Color::FG_BRIGHT_BLACK)))
+            .with(Modify::new(Rows::first()).with(Color::FG_GREEN));
+    }
 
+    if !crate::style::color_enabled() {
+        colored_cells.clear();
+    }
     for (r, c, color) in colored_cells {
         table.with(Modify::new(Cell::new(r, c)).with(color));
     }

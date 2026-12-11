@@ -61,7 +61,7 @@ pub fn try_resolve_connection_id(api: &Api, name_or_id: &str) -> Result<String, 
 /// Resolve a connection name or ID to a connection ID, exiting on failure.
 /// Exiting wrapper around [`try_resolve_connection_id`].
 pub fn resolve_connection_id(api: &Api, name_or_id: &str) -> String {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
     match try_resolve_connection_id(api, name_or_id) {
         Ok(id) => id,
         Err(msg) => {

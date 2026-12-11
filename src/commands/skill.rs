@@ -1,4 +1,4 @@
-use crossterm::style::Stylize;
+use crate::style::Stylize;
 use directories::UserDirs;
 use semver::Version;
 use std::fs;

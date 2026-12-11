@@ -404,7 +404,7 @@ fn list_filter(
 }
 
 fn exit_with(message: &str) -> ! {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
     eprintln!("{}", format!("error: {message}").red());
     std::process::exit(1);
 }
@@ -817,7 +817,7 @@ fn wait_until_built(
 
 /// Wait for a build with a spinner, and exit non-zero unless it ends `ready`.
 fn wait_or_exit(api: &Api, database_id: &str, build: &Build) -> Value {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
     let id = build.id();
     eprintln!("{}", format!("rollup: {id}").dark_grey());
     if let Some(job_id) = &build.job_id {
@@ -1032,7 +1032,7 @@ fn write_note(r: &Rollup) -> String {
 
 /// Print a build that was started and not waited for.
 fn print_started(build: &Build, output: &str) {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
     if output != "table" {
         return print_value(&build.to_value(), output);
     }
@@ -1053,7 +1053,7 @@ fn print_started(build: &Build, output: &str) {
 
 /// Print a rollup whose build was waited for and ended `ready`.
 fn print_ready(rollup: &Value, job_id: Option<&str>, output: &str) -> Rollup {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
     let view = Rollup::from_value(rollup).unwrap_or_else(|e| e.exit());
     if output == "table" {
         println!("{}", format!("Rollup {} is ready.", view.id).green());
@@ -1076,7 +1076,7 @@ fn create(
     async_mode: bool,
     output: &str,
 ) {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
     let api = Api::new(Some(workspace_id));
     let (database_id, schema, tbl) = resolve_table(&api, table, database);
     let body = declare_body(&schema, &tbl, declaration);
@@ -1135,7 +1135,7 @@ fn list(
         return print_value(&Value::Array(rollups), output);
     }
     if rollups.is_empty() {
-        use crossterm::style::Stylize;
+        use crate::style::Stylize;
         eprintln!("{}", "No rollups found.".dark_grey());
         return;
     }
@@ -1186,7 +1186,7 @@ fn rebuild(workspace_id: &str, database: Option<&str>, id: &str, async_mode: boo
 }
 
 fn window(workspace_id: &str, table: &str, database: Option<&str>, window_secs: u64, output: &str) {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
     let api = Api::new(Some(workspace_id));
     let (database_id, schema, tbl) = resolve_table(&api, table, database);
     let rollups =
@@ -1222,7 +1222,7 @@ fn window(workspace_id: &str, table: &str, database: Option<&str>, window_secs: 
 }
 
 fn remove(workspace_id: &str, database: Option<&str>, id: &str) {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
     let id = checked_id(id);
     let api = Api::new(Some(workspace_id));
     let database_id = database_id(&api, database);

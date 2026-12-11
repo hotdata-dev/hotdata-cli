@@ -26,8 +26,8 @@
 
 use crate::client::raw_http::build_http_client;
 use crate::config;
+use crate::style::Stylize;
 use crate::util;
-use crossterm::style::Stylize;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;

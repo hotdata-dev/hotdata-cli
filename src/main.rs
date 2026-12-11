@@ -3,6 +3,7 @@ mod client;
 mod commands;
 mod config;
 mod output;
+mod style;
 mod util;
 
 use anstyle::AnsiColor;
@@ -102,7 +103,7 @@ unsafe extern "C" {
 }
 
 extern "C" fn print_database_footer() {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
     use std::io::IsTerminal;
     // Human convenience only — stay quiet for piped/redirected/scripted
     // callers (who may capture stderr alongside machine output) so the footer
@@ -343,7 +344,11 @@ fn main() {
                             &key,
                             retry_timeout,
                         ),
-                        Some(DatabasesCommands::Tables { database, command }) => match command {
+                        Some(DatabasesCommands::Tables {
+                            database,
+                            output: group_output,
+                            command,
+                        }) => match command {
                             Some(DatabaseTablesCommands::List {
                                 database: db_flag,
                                 schema,
@@ -462,7 +467,7 @@ fn main() {
                                         None,
                                         None,
                                         None,
-                                        "table",
+                                        group_output.as_deref().unwrap_or("table"),
                                     )
                                 } else {
                                     use clap::CommandFactory;
@@ -718,7 +723,7 @@ fn main() {
                             &output,
                         ),
                         (Some(_), None) => {
-                            use crossterm::style::Stylize;
+                            use crate::style::Stylize;
                             eprintln!(
                                 "{}",
                                 "error: pass --index <name> to run a search (see `hotdata search list`), or use a subcommand: create, list, show, remove, embeddings.".red()

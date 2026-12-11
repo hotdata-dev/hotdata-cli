@@ -161,7 +161,7 @@ impl From<EmbeddingProviderResponse> for Provider {
 }
 
 fn parse_config(raw: Option<&str>) -> Option<serde_json::Value> {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
     raw.map(|s| match serde_json::from_str::<serde_json::Value>(s) {
         Ok(v) => v,
         Err(e) => {
@@ -176,7 +176,7 @@ fn parse_config(raw: Option<&str>) -> Option<serde_json::Value> {
 fn parse_config_map(
     raw: Option<&str>,
 ) -> Option<std::collections::HashMap<String, serde_json::Value>> {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
     match parse_config(raw)? {
         serde_json::Value::Object(map) => Some(map.into_iter().collect()),
         _ => {
@@ -203,7 +203,7 @@ pub fn list(workspace_id: &str, format: &str) {
     .map(Provider::from)
     .collect();
 
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
     match format {
         "json" => println!("{}", serde_json::to_string_pretty(&providers).unwrap()),
         "yaml" => print!("{}", serde_yaml::to_string(&providers).unwrap()),
@@ -270,7 +270,7 @@ pub fn create(
     secret_name: Option<&str>,
     format: &str,
 ) {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
 
     let api = Api::new(Some(workspace_id));
     let mut req = CreateEmbeddingProviderRequest::new(name.to_string(), provider_type.to_string());
@@ -314,7 +314,7 @@ pub fn update(
     secret_name: Option<&str>,
     format: &str,
 ) {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
 
     if name.is_none() && config.is_none() && api_key.is_none() && secret_name.is_none() {
         eprintln!(
@@ -364,7 +364,7 @@ pub fn update(
 }
 
 pub fn delete(workspace_id: &str, id: &str) {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
     let api = Api::new(Some(workspace_id));
     crate::client::sdk::block_with_wakeup(
         &api,

@@ -92,7 +92,7 @@ impl IngestError {
     }
 
     pub fn exit(&self) -> ! {
-        use crossterm::style::Stylize;
+        use crate::style::Stylize;
         eprintln!("{}", format!("error: {}", self.message()).red());
         // Cold-start / scale-to-zero hint: the worker sits behind KEDA.
         if matches!(
@@ -283,7 +283,7 @@ impl IngestClient {
             None if profile.app_url.is_none() => (String::new(), false),
             None => {
                 let jwt = jwt::ensure_access_token(&profile, None).unwrap_or_else(|e| {
-                    use crossterm::style::Stylize;
+                    use crate::style::Stylize;
                     eprintln!("{}", format!("auth error: {e}").red());
                     eprintln!("Run 'hotdata auth login' to authenticate.");
                     std::process::exit(1);

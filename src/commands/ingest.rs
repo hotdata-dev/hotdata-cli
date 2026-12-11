@@ -661,7 +661,7 @@ fn create(client: &IngestClient, output: &str, plan: CreatePlan) {
     let ing = with_spinner("creating ingest…", || client.create_ingest(&req));
 
     render(output, &ing, || {
-        use crossterm::style::Stylize;
+        use crate::style::Stylize;
         println!("{}", "ingest created".green());
         field("ingest id:", &ing.ingest_id);
         field("datasource id:", &cell(ing.datasource_id.as_deref()));
@@ -1439,7 +1439,7 @@ fn delete(workspace_id: &str, output: &str, ingest_id: &str) {
     let ack = with_spinner("deleting ingest…", || client.delete_ingest(ingest_id));
 
     render(output, &ack, || {
-        use crossterm::style::Stylize;
+        use crate::style::Stylize;
         println!("{} {}", "ingest deleted".green(), ingest_id.dark_grey());
         hint("The destination table and its data were not touched.");
     });
@@ -1635,7 +1635,7 @@ fn removal_message(verb: &str) -> Option<String> {
 }
 
 pub fn removed(argv: &[String]) -> ! {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
     let verb = argv.first().map(String::as_str).unwrap_or("");
     match removal_message(verb) {
         Some(msg) => eprintln!("{}", format!("error: {msg}").red()),

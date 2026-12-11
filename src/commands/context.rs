@@ -1,7 +1,7 @@
 //! Database context: `/v1/databases/{id}/context` sync with `./{NAME}.md` in the current directory.
 
 use crate::client::sdk::{Api, ApiError};
-use crossterm::style::Stylize;
+use crate::style::Stylize;
 use hotdata::models::{DatabaseContextEntry, UpsertDatabaseContextRequest};
 use std::collections::HashSet;
 use std::fs;

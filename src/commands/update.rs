@@ -1,5 +1,5 @@
+use crate::style::Stylize;
 use crate::util;
-use crossterm::style::Stylize;
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use std::fs;

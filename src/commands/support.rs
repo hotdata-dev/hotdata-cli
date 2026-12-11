@@ -624,7 +624,7 @@ fn print_success(issue: &SupportIssue, replay: bool, logs_attached: bool, output
 /// The table-mode confirmation as text — pure, so what it renders is tested
 /// directly rather than by capturing the process's stdout.
 fn success_table(issue: &SupportIssue, replay: bool, logs_attached: bool) -> String {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
 
     let mut lines = vec![
         format!(
@@ -719,7 +719,7 @@ fn error_message(e: &SupportError, workspace_id: Option<&str>) -> String {
 }
 
 fn handle_error(e: &SupportError, workspace_id: Option<&str>) -> ! {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
 
     let message = error_message(e, workspace_id);
     eprintln!("{}", format!("error: {message}").red());

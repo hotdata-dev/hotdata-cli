@@ -381,7 +381,7 @@ fn streams_not_enabled(e: &ApiError) -> bool {
 
 /// Print an API error, with a plain explanation when streams are not enabled.
 fn print_error(e: &ApiError) {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
     if streams_not_enabled(e) {
         eprintln!(
             "{}",
@@ -404,7 +404,7 @@ fn fail(e: &ApiError) -> ! {
 }
 
 fn exit_with(message: &str) -> ! {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
     eprintln!("{}", format!("error: {message}").red());
     std::process::exit(1);
 }
@@ -863,7 +863,7 @@ fn column_rows(columns: &[Column]) -> Vec<Vec<String>> {
 }
 
 fn print_stream(s: &Stream) {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
     for line in show_lines(s) {
         println!("{line}");
     }
@@ -892,7 +892,7 @@ fn print_stream(s: &Stream) {
 // --- the verbs ---------------------------------------------------------------
 
 fn create(workspace_id: &str, database: Option<&str>, request: &CreateRequest<'_>, output: &str) {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
     let api = Api::new(Some(workspace_id));
     let database_id = database_id(&api, database);
     let stream =
@@ -936,7 +936,7 @@ fn show(workspace_id: &str, id: &str, output: &str) {
 }
 
 fn append(workspace_id: &str, id: &str, file: Option<&str>, output: &str) {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
     use std::io::IsTerminal;
     let id = checked_id(id);
     let src: Box<dyn Read + Send> = match file {
@@ -1019,8 +1019,13 @@ fn append(workspace_id: &str, id: &str, file: Option<&str>, output: &str) {
             eprintln!(
                 "{}",
                 format!(
-                    "{} rows were added before the error; they stay in the stream.",
-                    added.rows_added
+                    "{} {} added before the error; they stay in the stream.",
+                    added.rows_added,
+                    if added.rows_added == 1 {
+                        "row was"
+                    } else {
+                        "rows were"
+                    }
                 )
                 .dark_grey()
             );
@@ -1049,8 +1054,9 @@ fn append(workspace_id: &str, id: &str, file: Option<&str>, output: &str) {
     println!(
         "{}",
         format!(
-            "Added {} rows to {id} in {} request{}.",
+            "Added {} row{} to {id} in {} request{}.",
             added.rows_added,
+            if added.rows_added == 1 { "" } else { "s" },
             added.requests,
             if added.requests == 1 { "" } else { "s" }
         )
@@ -1065,7 +1071,7 @@ fn append(workspace_id: &str, id: &str, file: Option<&str>, output: &str) {
 }
 
 fn update(workspace_id: &str, id: &str, columns: &[String], output: &str) {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
     let id = checked_id(id);
     let api = Api::new(Some(workspace_id));
     let stream = match update_stream(&api, id, &update_body(columns)) {
@@ -1106,7 +1112,7 @@ fn update_conflict_hint(e: &ApiError, id: &str) -> Option<String> {
 }
 
 fn remove(workspace_id: &str, id: &str) {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
     let id = checked_id(id);
     let api = Api::new(Some(workspace_id));
     match delete_stream(&api, id) {
