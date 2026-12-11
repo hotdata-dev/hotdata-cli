@@ -21,7 +21,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::io::{BufReader, Read, Write};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Subcommands for `hotdata streams`.
 #[derive(clap::Subcommand)]
@@ -57,13 +57,14 @@ pub enum StreamsCommands {
         #[arg(long = "time-unit", requires = "time_column", value_parser = TIME_UNITS)]
         time_unit: Option<String>,
 
-        /// Define a column up front, as `name:type[:role][:indexed]`; repeat
-        /// for more. Types: string, int64, float64, boolean, timestamp(ns|us|ms|s),
-        /// list<T>, map<T>. Roles: large_text (stored apart, read only by
-        /// queries that use it) or normal. `indexed` adds a text index for
-        /// faster `has_tokens` searches (string columns only). The type may be
+        /// Define a column up front, as `name:type[:role][:indexed|:noindex]`;
+        /// repeat for more. Types: string, int64, float64, boolean,
+        /// timestamp(ns|us|ms|s), list<T>, map<T>. Roles: large_text (string;
+        /// stored apart, read only by queries that use it) or normal. `indexed`
+        /// adds a text index for faster `has_tokens` searches (string columns
+        /// only); `noindex` keeps a column out of the default one. The type may be
         /// left out (`body:large_text`). Other columns come from the first rows
-        #[arg(long = "column", value_name = "NAME:TYPE[:ROLE][:indexed]", value_parser = parse_column)]
+        #[arg(long = "column", value_name = "NAME:TYPE[:ROLE][:indexed|:noindex]", value_parser = parse_column)]
         columns: Vec<ColumnHint>,
 
         /// Days of rows to keep (stored, not yet enforced)
@@ -90,12 +91,16 @@ pub enum StreamsCommands {
     /// Reads JSON objects: a JSON array, a single object, or JSON Lines (one
     /// object per line). Without --file, reads stdin, so a program can pipe
     /// rows in: `my-generator | hotdata streams append <id>`. Rows are sent in
-    /// requests under the API's 64 MiB limit, and while reading a pipe, rows
-    /// are sent after a second without new input.
+    /// requests under the API's 64 MiB limit. While reading a pipe, rows are
+    /// sent after a second without new input, and no row waits more than five
+    /// seconds, so a steady trickle of rows still arrives.
     ///
     /// The stream's first request sets its columns from its rows; after that,
     /// a field with no column, or a value of the wrong type, goes to the
-    /// `_extra` column.
+    /// `_extra` column. On a pipe, the first request holds only the rows of
+    /// its first few seconds, so define columns that later rows carry with
+    /// `streams create --column`. Busy and locked responses (429, 503, 409)
+    /// are retried.
     Append {
         /// Stream id (`strm…`, printed by `hotdata streams create`)
         id: String,
@@ -174,7 +179,9 @@ pub struct ColumnHint {
     name: String,
     column_type: Option<String>,
     role: Option<String>,
-    indexed: bool,
+    /// `Some(true)` adds the column to the text index, `Some(false)` keeps it
+    /// out of the one a stream builds by default, `None` leaves it to the server.
+    indexed: Option<bool>,
 }
 
 fn is_column_type(t: &str) -> bool {
@@ -184,16 +191,17 @@ fn is_column_type(t: &str) -> bool {
             .any(|open| t.len() > open.len() + 1 && t.starts_with(open) && t.ends_with('>'))
 }
 
-/// Parse a `--column` value: `name:type[:role][:indexed]`, or a name with only
-/// a role and/or `indexed`.
+/// Parse a `--column` value: `name:type[:role][:indexed|:noindex]`, or a name
+/// with only a role and/or `indexed`/`noindex`.
 ///
-/// Read from the right, so a name may hold a colon when a type follows it
-/// (`http:status:int64`).
+/// Read from the right, so a name may hold colons (`http:status:int64`); a
+/// segment that is not a type, role or index flag stays part of the name.
 fn parse_column(spec: &str) -> Result<ColumnHint, String> {
+    const USAGE: &str = "use 'name:type[:role][:indexed|:noindex]'";
     let mut rest = spec;
-    let mut indexed = false;
-    if let Some((head, "indexed")) = rest.rsplit_once(':') {
-        indexed = true;
+    let mut indexed = None;
+    if let Some((head, flag @ ("indexed" | "noindex"))) = rest.rsplit_once(':') {
+        indexed = Some(flag == "indexed");
         rest = head;
     }
     let mut role = None;
@@ -204,34 +212,32 @@ fn parse_column(spec: &str) -> Result<ColumnHint, String> {
         rest = head;
     }
     let (name, column_type) = match rest.rsplit_once(':') {
-        Some((name, t)) => (name, Some(t)),
-        None => (rest, None),
+        Some((name, t)) if is_column_type(t) => (name, Some(t)),
+        // Not a type: the whole remainder is the name (`http:status:large_text`).
+        _ => (rest, None),
     };
     if name.is_empty() {
-        return Err(format!(
-            "'{spec}' has no column name: use 'name:type[:role][:indexed]'"
-        ));
+        return Err(format!("'{spec}' has no column name: {USAGE}"));
     }
-    if let Some(t) = column_type
-        && !is_column_type(t)
-    {
+    if column_type.is_none() && role.is_none() && indexed.is_none() {
         return Err(format!(
-            "unknown column type '{t}' in '{spec}': use {}, list<T> or map<T>",
+            "'{spec}' sets nothing about the column: {USAGE}. Types: {}, list<T> or map<T>",
             COLUMN_TYPES.join(", ")
         ));
     }
-    if column_type.is_none() && role.is_none() && !indexed {
+    let not_string = column_type.is_some_and(|t| t != "string");
+    if role.as_deref() == Some("large_text") && not_string {
         return Err(format!(
-            "'{spec}' sets nothing about the column: use 'name:type[:role][:indexed]'"
+            "'{spec}': a large_text column holds text, so its type must be string"
         ));
     }
-    if indexed {
+    if indexed == Some(true) {
         if role.as_deref() == Some("normal") {
             return Err(format!(
                 "'{spec}': an indexed column is large_text, so its role cannot be normal"
             ));
         }
-        if column_type.is_some_and(|t| t != "string") {
+        if not_string {
             return Err(format!("'{spec}': only a string column can be indexed"));
         }
     }
@@ -280,8 +286,8 @@ fn create_body(r: &CreateRequest<'_>) -> Value {
                 if let Some(role) = &c.role {
                     hint["role"] = json!(role);
                 }
-                if c.indexed {
-                    hint["indexed"] = json!(true);
+                if let Some(indexed) = c.indexed {
+                    hint["indexed"] = json!(indexed);
                 }
                 hint
             })
@@ -407,6 +413,11 @@ const _: () = assert!(BATCH_BYTES < MAX_REQUEST_BYTES);
 /// How long a partly filled request waits for more rows before it is sent, so
 /// rows piped in slowly reach the stream without waiting for a full request.
 const IDLE_FLUSH: Duration = Duration::from_secs(1);
+/// The longest a row read from a pipe waits to be sent, even while more rows
+/// keep arriving: a producer that writes more often than IDLE_FLUSH would
+/// otherwise hold every row back until a full request, and lose them all to
+/// Ctrl-C.
+const MAX_ROW_AGE: Duration = Duration::from_secs(5);
 /// Rows read ahead of the request being sent.
 const READ_AHEAD_ROWS: usize = 1024;
 /// How often, and how long at most, a request the server is too busy for
@@ -419,8 +430,14 @@ const BODY_CLOSE: &[u8] = b"]}";
 
 /// When a request is sent.
 struct Limits {
-    /// Largest request body, in bytes.
+    /// The request body a batch is filled up to, in bytes.
     batch_bytes: usize,
+    /// The largest body the API takes. A single row bigger than `batch_bytes`
+    /// but within this is sent in a request of its own.
+    max_request_bytes: usize,
+    /// Send a partly filled request once its first row has waited this long,
+    /// even while rows keep arriving. Set with `idle_flush`.
+    max_age: Option<Duration>,
     /// Send a partly filled request after this long without a new row. Set
     /// for a pipe, whose next row may be a long time coming; a file is read
     /// as fast as it can be, so its requests are filled.
@@ -444,6 +461,24 @@ enum AppendError {
     RowTooLarge { row: u64, bytes: usize },
     /// The server refused a request.
     Api(ApiError),
+}
+
+impl std::fmt::Display for AppendError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            AppendError::Input(message) => f.write_str(message),
+            AppendError::RowTooLarge { row, bytes } => write!(
+                f,
+                "row {row} is {}, over the {} MiB a request can carry",
+                crate::util::human_bytes(*bytes as u64),
+                MAX_REQUEST_BYTES / (1024 * 1024)
+            ),
+            AppendError::Api(ApiError::Status { status, body }) => {
+                write!(f, "the server answered {status}: {body}")
+            }
+            AppendError::Api(ApiError::Transport(message)) => f.write_str(message),
+        }
+    }
 }
 
 /// A request body being filled with rows.
@@ -505,7 +540,12 @@ fn send_batch(
         if status.is_success() {
             return parse_json(&text);
         }
-        if status == StatusCode::TOO_MANY_REQUESTS && attempt < MAX_BUSY_RETRIES {
+        // 429 (too many requests), 503 (the catalog is busy) and a 409 lock
+        // all mean "try again shortly", and say when in Retry-After.
+        let busy = status == StatusCode::TOO_MANY_REQUESTS
+            || status == StatusCode::SERVICE_UNAVAILABLE
+            || (status == StatusCode::CONFLICT && text.contains("RESOURCE_LOCKED"));
+        if busy && attempt < MAX_BUSY_RETRIES {
             pause(busy_wait(&headers, attempt));
             attempt += 1;
             continue;
@@ -612,40 +652,45 @@ fn append_rows<R: Read + Send + 'static>(
     };
 
     let mut batch = Batch::new();
+    let mut first_row_at = Instant::now();
     let mut row_number = 0u64;
+    // On an error this returns without joining the reader: it may be blocked
+    // reading a pipe that stays open (`tail -f`), and the error must be
+    // reported now. The thread ends with the process.
     let read_result = loop {
+        let age = first_row_at.elapsed();
+        if batch.rows > 0 && limits.max_age.is_some_and(|max| age >= max) {
+            send(std::mem::replace(&mut batch, Batch::new()), added)?;
+            continue;
+        }
         let next = match limits.idle_flush {
-            Some(idle) if batch.rows > 0 => rx.recv_timeout(idle),
+            Some(idle) if batch.rows > 0 => {
+                let wait = limits
+                    .max_age
+                    .map_or(idle, |max| idle.min(max.saturating_sub(age)));
+                rx.recv_timeout(wait)
+            }
             _ => rx.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected),
         };
         match next {
             Ok(row) => {
                 row_number += 1;
-                if Batch::new().size_with(&row) > limits.batch_bytes {
-                    drop(rx);
-                    let _ = reader.join();
+                if Batch::new().size_with(&row) > limits.max_request_bytes {
                     return Err(AppendError::RowTooLarge {
                         row: row_number,
                         bytes: row.len(),
                     });
                 }
-                if batch.size_with(&row) > limits.batch_bytes {
-                    let full = std::mem::replace(&mut batch, Batch::new());
-                    if let Err(e) = send(full, added) {
-                        drop(rx);
-                        let _ = reader.join();
-                        return Err(e);
-                    }
+                if batch.rows > 0 && batch.size_with(&row) > limits.batch_bytes {
+                    send(std::mem::replace(&mut batch, Batch::new()), added)?;
+                }
+                if batch.rows == 0 {
+                    first_row_at = Instant::now();
                 }
                 batch.push(&row);
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {
-                let ready = std::mem::replace(&mut batch, Batch::new());
-                if let Err(e) = send(ready, added) {
-                    drop(rx);
-                    let _ = reader.join();
-                    return Err(e);
-                }
+                send(std::mem::replace(&mut batch, Batch::new()), added)?;
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => {
                 break reader
@@ -811,13 +856,21 @@ fn create(workspace_id: &str, database: Option<&str>, request: &CreateRequest<'_
     let database_id = database_id(&api, database);
     let stream =
         create_stream(&api, &database_id, &create_body(request)).unwrap_or_else(|e| fail(&e));
-    let view = Stream::from_value(&stream).unwrap_or_else(|e| e.exit());
+    // Print the id from the raw response first: the stream exists now, and
+    // nothing lists streams, so a response this build can't fully read must
+    // not hide it.
+    let stream_id = stream["id"].as_str().unwrap_or_default().to_string();
     if output != "table" {
         print_value(&stream, output);
     } else {
-        println!("{}", format!("Stream created: {}", view.id).green());
-        println!("table:  {}.{}", view.schema, view.table);
-        println!("status: {}", view.status);
+        println!("{}", format!("Stream created: {stream_id}").green());
+        match Stream::from_value(&stream) {
+            Ok(view) => {
+                println!("table:  {}.{}", view.schema, view.table);
+                println!("status: {}", view.status);
+            }
+            Err(_) => print_value(&stream, "json"),
+        }
     }
     eprintln!(
         "{}",
@@ -825,7 +878,7 @@ fn create(workspace_id: &str, database: Option<&str>, request: &CreateRequest<'_
             "Keep the stream id: no command lists streams. Append rows with\n  \
              hotdata streams append {id} --file rows.jsonl\nor pipe JSON to \
              `hotdata streams append {id}`.",
-            id = view.id
+            id = stream_id
         )
         .dark_grey()
     );
@@ -859,7 +912,9 @@ fn append(workspace_id: &str, id: &str, file: Option<&str>, output: &str) {
     let api = Api::new(Some(workspace_id));
     let limits = Limits {
         batch_bytes: BATCH_BYTES,
+        max_request_bytes: MAX_REQUEST_BYTES,
         idle_flush: file.is_none().then_some(IDLE_FLUSH),
+        max_age: file.is_none().then_some(MAX_ROW_AGE),
     };
 
     let spinner = std::io::stderr()
@@ -895,7 +950,29 @@ fn append(workspace_id: &str, id: &str, file: Option<&str>, output: &str) {
                 )
                 .red()
             ),
-            AppendError::Api(e) => print_error(e),
+            AppendError::Api(e) => {
+                print_error(e);
+                if matches!(e, ApiError::Transport(_)) {
+                    eprintln!(
+                        "{}",
+                        "The connection failed during a request, so its rows may or may not \
+                         have been added. Check with `hotdata streams show` before sending them again."
+                            .dark_grey()
+                    );
+                }
+            }
+        }
+        if output != "table" {
+            // Scripts get the count on stdout even when the append fails.
+            print_value(
+                &json!({
+                    "stream_id": id,
+                    "rows_added": added.rows_added,
+                    "requests": added.requests,
+                    "error": e.to_string(),
+                }),
+                output,
+            );
         }
         if added.rows_added > 0 {
             eprintln!(
@@ -1006,15 +1083,202 @@ mod tests {
             name: name.to_string(),
             column_type: t.map(str::to_string),
             role: role.map(str::to_string),
-            indexed,
+            indexed: indexed.then_some(true),
         }
     }
 
     fn limits(batch_bytes: usize) -> Limits {
         Limits {
             batch_bytes,
+            max_request_bytes: MAX_REQUEST_BYTES,
             idle_flush: None,
+            max_age: None,
         }
+    }
+
+    /// Run `f` on a thread and fail the test, rather than hang it, if it takes
+    /// longer than `limit`.
+    fn within<T: Send + 'static>(limit: Duration, f: impl FnOnce() -> T + Send + 'static) -> T {
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(f());
+        });
+        rx.recv_timeout(limit)
+            .unwrap_or_else(|_| panic!("did not finish within {limit:?}"))
+    }
+
+    /// A pipe that yields `rows`, waiting `gap` before each, then stays open
+    /// and silent until the test ends (like `tail -f` on a quiet file).
+    struct Trickle {
+        rows: std::collections::VecDeque<Vec<u8>>,
+        gap: Duration,
+        /// After the rows: end the input, or stay open and silent.
+        stay_open: bool,
+    }
+    impl Read for Trickle {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            match self.rows.pop_front() {
+                Some(row) => {
+                    std::thread::sleep(self.gap);
+                    buf[..row.len()].copy_from_slice(&row);
+                    Ok(row.len())
+                }
+                None if self.stay_open => loop {
+                    std::thread::sleep(Duration::from_secs(3600));
+                },
+                None => Ok(0),
+            }
+        }
+    }
+    fn trickle(rows: usize, gap: Duration, stay_open: bool) -> Trickle {
+        Trickle {
+            rows: (0..rows)
+                .map(|i| format!("{{\"n\":{i}}}\n").into_bytes())
+                .collect(),
+            gap,
+            stay_open,
+        }
+    }
+
+    #[test]
+    fn columns_take_noindex_and_names_with_colons() {
+        assert_eq!(parse_column("Body:noindex").unwrap().indexed, Some(false));
+        assert_eq!(
+            parse_column("Body:string:indexed").unwrap().indexed,
+            Some(true)
+        );
+        let c = parse_column("http:status:large_text").unwrap();
+        assert_eq!(c.name, "http:status");
+        assert_eq!(c.role.as_deref(), Some("large_text"));
+        assert_eq!(c.column_type, None);
+    }
+
+    #[test]
+    fn an_error_on_an_open_pipe_is_reported_without_waiting_for_more_input() {
+        // Regression: the error path used to join the reader thread, which
+        // blocks while the pipe stays open, so the CLI hung with no message.
+        let mut server = mockito::Server::new();
+        server
+            .mock("POST", ingest_path().as_str())
+            .with_status(404)
+            .with_body(r#"{"error":{"message":"streams are not enabled on this instance","code":"NOT_FOUND"}}"#)
+            .create();
+        let api = api(&server);
+        let result = within(Duration::from_secs(5), move || {
+            let mut added = Appended::default();
+            append_rows(
+                &api,
+                ID,
+                trickle(1, Duration::ZERO, true),
+                &Limits {
+                    batch_bytes: BATCH_BYTES,
+                    max_request_bytes: MAX_REQUEST_BYTES,
+                    idle_flush: Some(Duration::from_millis(50)),
+                    max_age: Some(Duration::from_secs(5)),
+                },
+                &mut added,
+                |_| {},
+                |_| {},
+            )
+        });
+        assert!(matches!(result, Err(AppendError::Api(_))), "{result:?}");
+    }
+
+    #[test]
+    fn rows_that_keep_trickling_in_are_sent_by_age() {
+        // 20 rows, 20 ms apart: faster than the idle flush, so without the age
+        // limit they would all go in one request when the input ends.
+        let mut server = mockito::Server::new();
+        server
+            .mock("POST", ingest_path().as_str())
+            .with_status(200)
+            .with_body(r#"{"rows_added":1}"#)
+            .create();
+        let api = api(&server);
+        let requests = within(Duration::from_secs(10), move || {
+            let mut added = Appended::default();
+            append_rows(
+                &api,
+                ID,
+                trickle(20, Duration::from_millis(20), false),
+                &Limits {
+                    batch_bytes: BATCH_BYTES,
+                    max_request_bytes: MAX_REQUEST_BYTES,
+                    idle_flush: Some(Duration::from_millis(500)),
+                    max_age: Some(Duration::from_millis(100)),
+                },
+                &mut added,
+                |_| {},
+                |_| {},
+            )
+            .unwrap();
+            added.requests
+        });
+        assert!(requests >= 2, "sent in {requests} request(s)");
+    }
+
+    #[test]
+    fn a_busy_catalog_and_a_locked_table_are_retried() {
+        for (status, code) in [(503, "CATALOG_BUSY"), (409, "RESOURCE_LOCKED")] {
+            let mut server = mockito::Server::new();
+            let busy = server
+                .mock("POST", ingest_path().as_str())
+                .with_status(status)
+                .with_header("retry-after", "1")
+                .with_body(format!(
+                    r#"{{"error":{{"message":"busy","code":"{code}"}}}}"#
+                ))
+                .expect(1)
+                .create();
+            let ok = server
+                .mock("POST", ingest_path().as_str())
+                .with_status(200)
+                .with_body(r#"{"rows_added":1}"#)
+                .create();
+            let mut added = Appended::default();
+            append_rows(
+                &api(&server),
+                ID,
+                std::io::Cursor::new(b"{\"a\":1}\n".to_vec()),
+                &limits(BATCH_BYTES),
+                &mut added,
+                |_| {},
+                |_| {},
+            )
+            .unwrap();
+            busy.assert();
+            ok.assert();
+            assert_eq!(added.rows_added, 1, "{code}");
+        }
+    }
+
+    #[test]
+    fn a_row_over_the_batch_size_but_within_the_api_limit_is_sent_alone() {
+        let mut server = mockito::Server::new();
+        let mock = server
+            .mock("POST", ingest_path().as_str())
+            .with_status(200)
+            .with_body(r#"{"rows_added":1}"#)
+            .expect(1)
+            .create();
+        let mut added = Appended::default();
+        append_rows(
+            &api(&server),
+            ID,
+            std::io::Cursor::new(format!("{{\"a\":\"{}\"}}\n", "x".repeat(40)).into_bytes()),
+            &Limits {
+                batch_bytes: 21,
+                max_request_bytes: 1000,
+                idle_flush: None,
+                max_age: None,
+            },
+            &mut added,
+            |_| {},
+            |_| {},
+        )
+        .unwrap();
+        mock.assert();
+        assert_eq!(added.rows_added, 1);
     }
 
     fn run_append(
@@ -1075,8 +1339,10 @@ mod tests {
         for (spec, says) in [
             ("Body", "sets nothing"),
             (":int64", "no column name"),
-            ("Body:text", "unknown column type"),
-            ("Tags:list<>", "unknown column type"),
+            // Not a type, so it reads as part of the name, which then sets nothing.
+            ("Body:text", "sets nothing"),
+            ("Tags:list<>", "sets nothing"),
+            ("Count:int64:large_text", "must be string"),
             ("Body:string:normal:indexed", "role cannot be normal"),
             ("Count:int64:indexed", "only a string column"),
         ] {
@@ -1349,7 +1615,21 @@ mod tests {
     fn a_row_too_large_for_any_request_is_refused_before_sending() {
         let server = mockito::Server::new();
         let input = format!("{{\"a\":\"{}\"}}\n", "x".repeat(100));
-        let (result, added) = run_append(&server, &input, 64);
+        let mut added = Appended::default();
+        let result = append_rows(
+            &api(&server),
+            ID,
+            std::io::Cursor::new(input.into_bytes()),
+            &Limits {
+                batch_bytes: 64,
+                max_request_bytes: 64,
+                idle_flush: None,
+                max_age: None,
+            },
+            &mut added,
+            |_| {},
+            |_| {},
+        );
         assert!(
             matches!(result, Err(AppendError::RowTooLarge { row: 1, .. })),
             "{result:?}"
@@ -1376,7 +1656,7 @@ mod tests {
     }
 
     #[test]
-    fn a_busy_server_is_retried_and_other_errors_keep_the_count() {
+    fn a_busy_server_is_retried_after_its_retry_after() {
         let mut server = mockito::Server::new();
         let busy = server
             .mock("POST", ingest_path().as_str())
@@ -1469,7 +1749,9 @@ mod tests {
             src,
             &Limits {
                 batch_bytes: BATCH_BYTES,
+                max_request_bytes: MAX_REQUEST_BYTES,
                 idle_flush: Some(Duration::from_millis(50)),
+                max_age: None,
             },
             &mut added,
             |_| {},
