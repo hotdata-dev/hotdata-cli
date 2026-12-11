@@ -469,7 +469,7 @@ fn scope_of(api: &Api, error_msg: &str) -> Vec<String> {
 fn fail_query(api: &Api, err: &ApiError, error_msg: &str) -> ! {
     err.print();
     if let Some(tip) = cross_source_hint(error_msg, &scope_of(api, error_msg), api.database_id()) {
-        use crossterm::style::Stylize;
+        use crate::style::Stylize;
         eprintln!("{}", tip.dark_grey());
     }
     std::process::exit(1);
@@ -481,7 +481,7 @@ fn fail_query(api: &Api, err: &ApiError, error_msg: &str) -> ! {
 /// hint surfaces identically whether the failure is seen inline or on a later
 /// poll.
 fn fail_run(api: &Api, error_msg: &str) -> ! {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
     eprintln!("{}", format!("query failed: {error_msg}").red());
     if let Some(tip) = cross_source_hint(error_msg, &scope_of(api, error_msg), api.database_id()) {
         eprintln!("{}", tip.dark_grey());
@@ -572,7 +572,7 @@ pub fn execute(sql: &str, workspace_id: &str, database: Option<&str>, format: &s
                         print_persisted_result(&api, meta, format);
                     }
                     None => {
-                        use crossterm::style::Stylize;
+                        use crate::style::Stylize;
                         println!("{}", "Query succeeded but no result available.".yellow());
                     }
                 }
@@ -589,7 +589,7 @@ pub fn execute(sql: &str, workspace_id: &str, database: Option<&str>, format: &s
             "running" | "queued" | "pending" => {}
             status => {
                 spinner.finish_and_clear();
-                use crossterm::style::Stylize;
+                use crate::style::Stylize;
                 eprintln!("{}", format!("query status: {status}").yellow());
                 eprintln!(
                     "{}",
@@ -600,7 +600,7 @@ pub fn execute(sql: &str, workspace_id: &str, database: Option<&str>, format: &s
         }
         if std::time::Instant::now() > deadline {
             spinner.finish_and_clear();
-            use crossterm::style::Stylize;
+            use crate::style::Stylize;
             eprintln!("{}", "query timed out after 5 minutes".red());
             eprintln!(
                 "{}",
@@ -644,7 +644,7 @@ pub fn poll(query_run_id: &str, workspace_id: &str, database: Option<&str>, form
                     print_persisted_result(&api, meta, format);
                 }
                 None => {
-                    use crossterm::style::Stylize;
+                    use crate::style::Stylize;
                     println!("{}", "Query succeeded but no result available.".yellow());
                 }
             }
@@ -657,7 +657,7 @@ pub fn poll(query_run_id: &str, workspace_id: &str, database: Option<&str>, form
             fail_run(&api, &err);
         }
         status => {
-            use crossterm::style::Stylize;
+            use crate::style::Stylize;
             eprintln!("{}", format!("query status: {status}").yellow());
             eprintln!("query_run_id: {}", run.id);
             eprintln!(
@@ -679,7 +679,7 @@ fn print_result_id(result_id: Option<String>) -> ! {
             std::process::exit(0)
         }
         Err(msg) => {
-            use crossterm::style::Stylize;
+            use crate::style::Stylize;
             eprintln!("{}", msg.red());
             std::process::exit(1)
         }
@@ -1217,7 +1217,7 @@ fn print_result_body(result: &QueryResponse, format: &str) {
         }
         "table" => {
             crate::output::table::print_json(&result.columns, &result.rows);
-            use crossterm::style::Stylize;
+            use crate::style::Stylize;
             let footer = table_footer(result);
             // Loud (red) when the preview is incomplete so it can't be mistaken
             // for a complete result; quiet (grey) otherwise.

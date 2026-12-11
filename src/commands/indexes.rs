@@ -409,7 +409,7 @@ pub fn list(
         "yaml" => print!("{}", serde_yaml::to_string(&rows).unwrap()),
         "table" => {
             if rows.is_empty() {
-                use crossterm::style::Stylize;
+                use crate::style::Stylize;
                 eprintln!("{}", "No indexes found.".dark_grey());
             } else {
                 let table_rows: Vec<Vec<String>> =
@@ -417,7 +417,7 @@ pub fn list(
                 crate::output::table::print(list_headers(multi_table), &table_rows);
             }
             if let Some(note) = active_builds.and_then(active_builds_note) {
-                use crossterm::style::Stylize;
+                use crate::style::Stylize;
                 eprintln!("{}", note.dark_grey());
             }
         }
@@ -603,7 +603,7 @@ pub fn create(
     description: Option<&str>,
     vector: &VectorIndexOptions<'_>,
 ) {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
 
     let cols: Vec<&str> = columns.split(',').map(str::trim).collect();
 
@@ -775,7 +775,7 @@ pub fn locate_by_name(
 }
 
 pub fn delete(workspace_id: &str, scope: IndexScope<'_>, index_name: &str) {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
 
     let api = Api::new(Some(workspace_id));
     let result = match scope {

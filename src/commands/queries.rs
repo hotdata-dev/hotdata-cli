@@ -1,5 +1,5 @@
 use crate::client::sdk::Api;
-use crossterm::style::Stylize;
+use crate::style::Stylize;
 use hotdata::models::QueryRunInfo;
 use serde::Serialize;
 

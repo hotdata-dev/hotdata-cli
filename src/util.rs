@@ -64,6 +64,19 @@ pub fn open_editor(initial: &str) -> Result<String, String> {
     std::fs::read_to_string(&path).map_err(|e| format!("reading composed file: {e}"))
 }
 
+/// How long a command took, for its summary: "850 ms", "4.2 s", "2m 05s".
+pub fn format_elapsed(d: Duration) -> String {
+    let ms = d.as_millis();
+    if ms < 1000 {
+        format!("{ms} ms")
+    } else if ms < 60_000 {
+        format!("{:.1} s", d.as_secs_f64())
+    } else {
+        let secs = d.as_secs();
+        format!("{}m {:02}s", secs / 60, secs % 60)
+    }
+}
+
 /// Create a steady-ticking spinner with a cyan glyph and the given message.
 /// Writes to stderr so stdout (json/yaml output) stays clean.
 pub fn spinner(msg: &str) -> indicatif::ProgressBar {
@@ -115,7 +128,7 @@ pub fn debug_request(
     if !is_debug() {
         return;
     }
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
     eprintln!("{}", format!(">>> {method} {url}").dark_cyan());
     for (k, v) in headers {
         eprintln!("{}", format!("  {k}: {v}").dark_grey());
@@ -142,7 +155,7 @@ pub fn debug_response_redacted(
     let body = resp.text().unwrap_or_default();
 
     if is_debug() {
-        use crossterm::style::Stylize;
+        use crate::style::Stylize;
         let status_str = format!(
             "<<< {} {}",
             status.as_u16(),
@@ -295,7 +308,7 @@ fn redact_json_fields(v: &mut serde_json::Value, keys: &[&str]) {
 
 /// Colorize a pretty-printed JSON string for terminal output.
 fn colorize_json(json: &str) -> String {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
     let mut result = String::with_capacity(json.len() * 2);
 
     for line in json.lines() {
@@ -366,7 +379,7 @@ fn find_key_colon(s: &str) -> Option<usize> {
 
 /// Colorize a JSON value (right side of colon, or bare array element).
 fn colorize_json_value(v: &str) -> String {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
     let stripped = v.trim_end_matches(',');
     let comma = if v.ends_with(',') {
         ",".dark_grey().to_string()
@@ -394,7 +407,8 @@ fn colorize_json_value(v: &str) -> String {
 /// like extracting/loading — which is why the fallback is yellow: terminal
 /// statuses are all named here, so anything unknown is in flight).
 pub fn color_status(status: &str) -> String {
-    use crossterm::style::{Color, Stylize};
+    use crate::style::Stylize;
+    use crossterm::style::Color;
     let color = match status {
         "succeeded" | "ready" | "done" => Color::Green,
         "failed" => Color::Red,
@@ -746,5 +760,18 @@ mod tests {
         redact_json_fields(&mut v, &["access_token", "refresh_token"]);
         assert_eq!(v["access_token"], serde_json::Value::Null);
         assert_eq!(v["refresh_token"], 123);
+    }
+}
+
+#[cfg(test)]
+mod format_elapsed_tests {
+    use super::format_elapsed;
+    use std::time::Duration;
+
+    #[test]
+    fn picks_a_unit_by_size() {
+        assert_eq!(format_elapsed(Duration::from_millis(850)), "850 ms");
+        assert_eq!(format_elapsed(Duration::from_millis(4210)), "4.2 s");
+        assert_eq!(format_elapsed(Duration::from_secs(125)), "2m 05s");
     }
 }

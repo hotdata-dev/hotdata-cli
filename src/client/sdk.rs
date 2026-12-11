@@ -373,9 +373,9 @@ impl ApiError {
                 {
                     msg = format!("{msg}\n{}", crate::commands::auth::no_login_hint(host));
                 }
-                eprintln!("{}", crossterm::style::Stylize::red(msg.as_str()));
+                eprintln!("{}", crate::style::Stylize::red(msg.as_str()));
                 if let Some(hint) = server_error_trace_hint(*status) {
-                    eprintln!("{}", crossterm::style::Stylize::dark_grey(hint.as_str()));
+                    eprintln!("{}", crate::style::Stylize::dark_grey(hint.as_str()));
                 }
             }
             ApiError::Transport(msg) => {
@@ -597,7 +597,7 @@ impl Api {
                 api_key_fallback.as_deref(),
             )
         {
-            use crossterm::style::Stylize;
+            use crate::style::Stylize;
             let host = config::active_host().host;
             let to_host = if host.is_prod() {
                 String::new()
@@ -754,7 +754,7 @@ impl Api {
     /// server "X-Database-Id header is required" error.
     pub fn require_database(&self) -> &str {
         self.database_id.as_deref().unwrap_or_else(|| {
-            use crossterm::style::Stylize;
+            use crate::style::Stylize;
             eprintln!("{}", "error: no current database.".red());
             eprintln!(
                 "{}",

@@ -70,7 +70,7 @@ pub fn list(
         "yaml" => print!("{}", serde_yaml::to_string(&out).unwrap()),
         "table" => {
             if out.is_empty() {
-                use crossterm::style::Stylize;
+                use crate::style::Stylize;
                 eprintln!("{}", "No tables found.".dark_grey());
             } else {
                 let rows: Vec<Vec<String>> = out
@@ -93,7 +93,7 @@ pub fn list(
     }
 
     if has_more {
-        use crossterm::style::Stylize;
+        use crate::style::Stylize;
         eprintln!(
             "{}",
             format!(
@@ -121,7 +121,7 @@ pub fn show(workspace_id: &str, database: Option<&str>, table_ref: &str, format:
                 .map(|d| crate::commands::databases::resolve_database_flag(&api, d))
                 .or_else(|| api.database_id().map(str::to_string))
                 .unwrap_or_else(|| {
-                    use crossterm::style::Stylize;
+                    use crate::style::Stylize;
                     eprintln!(
                         "{}",
                         "error: use catalog.schema.table, pass --database <id>, or set a \
@@ -153,7 +153,7 @@ pub fn show(workspace_id: &str, database: Option<&str>, table_ref: &str, format:
             )
         }
         _ => {
-            use crossterm::style::Stylize;
+            use crate::style::Stylize;
             eprintln!(
                 "{}",
                 "error: name the table as table, schema.table, or catalog.schema.table".red()
@@ -181,7 +181,7 @@ pub fn show(workspace_id: &str, database: Option<&str>, table_ref: &str, format:
         .into_iter()
         .find(|t| t.table == table_name)
         .unwrap_or_else(|| {
-            use crossterm::style::Stylize;
+            use crate::style::Stylize;
             eprintln!("{}", format!("Table '{table_ref}' not found.").red());
             std::process::exit(1);
         });
@@ -207,7 +207,7 @@ pub fn show(workspace_id: &str, database: Option<&str>, table_ref: &str, format:
         "yaml" => print!("{}", serde_yaml::to_string(&out).unwrap()),
         "table" => {
             if out.columns.is_empty() {
-                use crossterm::style::Stylize;
+                use crate::style::Stylize;
                 eprintln!("{}", "No columns found.".dark_grey());
             } else {
                 let rows: Vec<Vec<String>> = out
@@ -223,7 +223,7 @@ pub fn show(workspace_id: &str, database: Option<&str>, table_ref: &str, format:
                     })
                     .collect();
                 crate::output::table::print(&["TABLE", "COLUMN", "DATA_TYPE", "NULLABLE"], &rows);
-                use crossterm::style::Stylize;
+                use crate::style::Stylize;
                 eprintln!("{}", format!("layout: {}", out.layout).dark_grey());
             }
         }

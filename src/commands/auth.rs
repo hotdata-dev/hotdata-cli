@@ -1,12 +1,10 @@
 use crate::client::credentials::{AuthStatus, check_status};
 use crate::config::{self, ApiKeySource};
+use crate::style::Stylize;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use crossterm::ExecutableCommand;
-use crossterm::style::{Color, Print, ResetColor, SetForegroundColor, Stylize};
 use rand::Rng;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
-use std::io::stdout;
 
 /// Subcommands for `hotdata auth`.
 #[derive(clap::Subcommand)]
@@ -306,15 +304,10 @@ fn run_browser_auth(
     let url = build_url(app_url.trim_end_matches('/'), &code_challenge, &state, port);
 
     println!("{opening_msg}");
-    stdout()
-        .execute(Print("If your browser does not open, visit:\n  "))
-        .unwrap()
-        .execute(SetForegroundColor(Color::DarkGrey))
-        .unwrap()
-        .execute(Print(format!("{url}\n")))
-        .unwrap()
-        .execute(ResetColor)
-        .unwrap();
+    println!(
+        "If your browser does not open, visit:\n  {}",
+        url.as_str().dark_grey()
+    );
 
     if let Err(e) = open::that(&url) {
         eprintln!("failed to open browser: {e}");
@@ -335,13 +328,7 @@ fn run_browser_auth(
             if let Err(e) = crate::client::jwt::save_session(&session) {
                 eprintln!("warning: could not save session: {e}");
             }
-            stdout()
-                .execute(SetForegroundColor(Color::Green))
-                .unwrap()
-                .execute(Print(format!("{success_print}\n")))
-                .unwrap()
-                .execute(ResetColor)
-                .unwrap();
+            println!("{}", success_print.green());
 
             let current = cache_workspaces(profile_config, &session.access_token)
                 .unwrap_or_else(|_| profile_config.current_workspace.clone());
@@ -549,22 +536,12 @@ fn parse_query_params(url: &str) -> HashMap<String, String> {
 }
 
 fn print_row(label: &str, value: &str) {
-    stdout()
-        .execute(SetForegroundColor(Color::DarkGrey))
-        .unwrap()
-        .execute(Print(format!(
-            "{:<16}",
-            if label.is_empty() {
-                String::new()
-            } else {
-                format!("{label}:")
-            }
-        )))
-        .unwrap()
-        .execute(ResetColor)
-        .unwrap()
-        .execute(Print(format!("{value}\n")))
-        .unwrap();
+    let label = if label.is_empty() {
+        String::new()
+    } else {
+        format!("{label}:")
+    };
+    println!("{}{value}", format!("{label:<16}").dark_grey());
 }
 
 #[cfg(test)]

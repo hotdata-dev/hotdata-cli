@@ -248,7 +248,7 @@ fn parse_table(
     table: &str,
     database: Option<&str>,
 ) -> (FromTarget, String, String) {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
     let (catalog, schema, tbl) = split_from(table, database).unwrap_or_else(|e| {
         eprintln!("{}", e.red());
         std::process::exit(1);
@@ -377,7 +377,7 @@ fn create(
         // resolves to it instead of erroring.
         FromTarget::Catalog(catalog) => {
             databases::try_resolve_database_preferring_active(&api, &catalog).unwrap_or_else(|e| {
-                use crossterm::style::Stylize;
+                use crate::style::Stylize;
                 eprintln!(
                     "{}",
                     format!(
@@ -452,7 +452,7 @@ fn locate_or_exit(workspace_id: &str, database: Option<&str>, name: &str) -> ind
     let database =
         database.map(|d| databases::resolve_database_flag(&Api::new(Some(workspace_id)), d));
     indexes::locate_by_name(workspace_id, database.as_deref(), name).unwrap_or_else(|e| {
-        use crossterm::style::Stylize;
+        use crate::style::Stylize;
         eprintln!("{}", e.red());
         std::process::exit(1);
     })
@@ -751,7 +751,7 @@ pub fn run(
 ) {
     let loc = locate_or_exit(workspace_id, database, name);
     if loc.index_type == "sorted" {
-        use crossterm::style::Stylize;
+        use crate::style::Stylize;
         eprintln!(
             "{}",
             format!(
@@ -771,7 +771,7 @@ pub fn run(
             table_columns(&Api::new(Some(workspace_id)), &loc)
         };
         let sql = ivf_search_sql(name, &loc, &columns, text, select, limit).unwrap_or_else(|e| {
-            use crossterm::style::Stylize;
+            use crate::style::Stylize;
             eprintln!("{}", e.red());
             std::process::exit(1);
         });

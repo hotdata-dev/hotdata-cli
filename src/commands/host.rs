@@ -4,7 +4,7 @@
 //! login session and workspace state. `prod` is built in.
 
 use crate::config::{self, ActiveHost, Host, HostEntry};
-use crossterm::style::Stylize;
+use crate::style::Stylize;
 use serde::Serialize;
 
 /// Subcommands for `hotdata manage host`.

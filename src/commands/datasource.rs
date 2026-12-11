@@ -437,7 +437,7 @@ fn validate(workspace_id: &str, output: &str, family: &str, payload: ConfigArgs)
     });
 
     render(output, &resp, || {
-        use crossterm::style::Stylize;
+        use crate::style::Stylize;
         if resp.valid {
             field("valid:", &"yes".green().to_string());
         } else {
@@ -478,7 +478,8 @@ fn validate(workspace_id: &str, output: &str, family: &str, payload: ConfigArgs)
 /// the field says nothing about the probe, and printing "no" there would be
 /// this command inventing the very claim it exists to report.
 fn probed_cell(probed: Option<bool>) -> String {
-    use crossterm::style::{Color, Stylize};
+    use crate::style::Stylize;
+    use crossterm::style::Color;
     match probed {
         Some(true) => "yes — the source answered".with(Color::Green).to_string(),
         Some(false) => "no — nothing connected; the config's shape was checked"
@@ -555,7 +556,7 @@ fn create(
     };
 
     render(output, &ds, || {
-        use crossterm::style::Stylize;
+        use crate::style::Stylize;
         println!("{}", "datasource created".green());
         print_datasource_identity(&ds);
         hint(&format!(
@@ -771,7 +772,7 @@ fn update_config(
     });
 
     render(output, &ack, || {
-        use crossterm::style::Stylize;
+        use crate::style::Stylize;
         println!("{}", "config version appended".green());
         field("datasource id:", &ack.datasource_id);
         if let Some(p) = ack.previous_config_version_id.as_deref() {
@@ -807,7 +808,7 @@ fn delete(workspace_id: &str, output: &str, datasource_id: &str) {
     });
 
     render(output, &ack, || {
-        use crossterm::style::Stylize;
+        use crate::style::Stylize;
         println!(
             "{} {}",
             "datasource deleted".green(),
@@ -979,7 +980,7 @@ fn print_family_reference(r: &FamilyReference) {
 
 /// A section heading: the payload it describes, then the flag that carries it.
 fn section(title: &str, command: &str) {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
     println!();
     println!("{}  {}", title.bold(), command.dark_grey());
 }
@@ -1016,7 +1017,7 @@ fn capability_lines(c: &Capabilities) -> Vec<(&'static str, String)> {
 fn print_schema(schema: &serde_json::Value) {
     for (label, variant) in schema_variants(schema) {
         if let Some(l) = label {
-            use crossterm::style::Stylize;
+            use crate::style::Stylize;
             println!("{}", format!("  {l}").dark_grey());
         }
         let rows = field_rows(variant);
@@ -1293,7 +1294,7 @@ pub fn sorted_for_display(entries: &[ConnectorEntry]) -> Vec<ConnectorEntry> {
 /// `{"schemas": […]}`, and any other object, which is printed compactly rather
 /// than dropped.
 fn discovered_lines(discovered: Option<&serde_json::Value>) -> Vec<String> {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
     let Some(d) = discovered.filter(|d| !d.is_null()) else {
         return Vec::new();
     };

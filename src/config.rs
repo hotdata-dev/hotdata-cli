@@ -1,4 +1,4 @@
-use crossterm::style::Stylize;
+use crate::style::Stylize;
 use directories::UserDirs;
 use nix::errno::Errno;
 use nix::fcntl::{Flock, FlockArg};

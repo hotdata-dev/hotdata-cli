@@ -56,28 +56,28 @@ pub fn with_spinner<T>(
 
 /// Fatal command-layer error: the message the user can act on, then exit 1.
 pub fn fail(msg: &str) -> ! {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
     eprintln!("{}", format!("error: {msg}").red());
     std::process::exit(1);
 }
 
 /// One line of a detail view: a dark-grey aligned label, then the value.
 pub fn field(label: &str, value: &str) {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
     println!("{}{}", format!("{label:<LABEL_WIDTH$}").dark_grey(), value);
 }
 
 /// A closing hint under a detail view or ack — always dark grey, always the
 /// next command to run.
 pub fn hint(msg: &str) {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
     println!("{}", msg.dark_grey());
 }
 
 /// An empty-listing notice. Goes to **stderr** so `-o table | …` pipelines see
 /// an empty stdout rather than prose.
 pub fn empty_notice(msg: &str) {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
     eprintln!("{}", msg.dark_grey());
 }
 
@@ -390,7 +390,7 @@ pub fn poll_until<T>(
 /// being watched has not failed, and one meaning per code is what lets a script
 /// branch on it.
 pub fn wait_timed_out(follow_up: &str) -> ! {
-    use crossterm::style::Stylize;
+    use crate::style::Stylize;
     eprintln!("{}", "timed out waiting".red());
     eprintln!(
         "{}",
