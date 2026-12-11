@@ -1072,13 +1072,8 @@ fn update(workspace_id: &str, id: &str, columns: &[String], output: &str) {
         Ok(stream) => stream,
         Err(e) => {
             print_error(&e);
-            if matches!(&e, ApiError::Status { status, .. } if *status == StatusCode::CONFLICT) {
-                eprintln!(
-                    "{}",
-                    "The stream has no columns yet, or it changed during the update. \
-                     Append rows first, or retry shortly."
-                        .dark_grey()
-                );
+            if let Some(hint) = update_conflict_hint(&e, id) {
+                eprintln!("{}", hint.dark_grey());
             }
             std::process::exit(1);
         }
@@ -1091,6 +1086,23 @@ fn update(workspace_id: &str, id: &str, columns: &[String], output: &str) {
         format!("Text index added to {}.", columns.join(", ")).green()
     );
     print_stream(&Stream::from_value(&stream).unwrap_or_else(|e| e.exit()));
+}
+
+/// What to do after a 409 from an update. The server answers 409 both for a
+/// stream with no columns yet and for one that changed mid-update; its message
+/// says which, so the hint names the one step that helps.
+fn update_conflict_hint(e: &ApiError, id: &str) -> Option<String> {
+    let ApiError::Status { status, body } = e else {
+        return None;
+    };
+    if *status != StatusCode::CONFLICT {
+        return None;
+    }
+    Some(if body.contains("no columns") {
+        format!("Append rows first (`hotdata streams append {id}`), then run the update again.")
+    } else {
+        "The stream changed during the update. Run it again.".to_string()
+    })
 }
 
 fn remove(workspace_id: &str, id: &str) {
@@ -1591,6 +1603,32 @@ mod tests {
         let err =
             update_stream(&api(&server), ID, &update_body(&["Body".to_string()])).unwrap_err();
         assert!(matches!(err, ApiError::Status { status, .. } if status == StatusCode::CONFLICT));
+    }
+
+    #[test]
+    fn an_update_conflict_names_the_step_that_helps() {
+        let conflict = |message: &str| ApiError::Status {
+            status: StatusCode::CONFLICT,
+            body: json!({"error": {"message": message, "code": "CONFLICT"}}).to_string(),
+        };
+        let no_columns = update_conflict_hint(
+            &conflict("stream 'strm1' has no columns until its first request"),
+            "strm1",
+        )
+        .unwrap();
+        assert!(
+            no_columns.contains("hotdata streams append strm1"),
+            "{no_columns}"
+        );
+        assert!(!no_columns.contains("changed"), "{no_columns}");
+        let changed =
+            update_conflict_hint(&conflict("the stream changed; retry"), "strm1").unwrap();
+        assert!(changed.contains("changed during the update"), "{changed}");
+        let not_found = ApiError::Status {
+            status: StatusCode::NOT_FOUND,
+            body: String::new(),
+        };
+        assert!(update_conflict_hint(&not_found, "strm1").is_none());
     }
 
     #[test]

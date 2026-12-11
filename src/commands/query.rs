@@ -411,7 +411,15 @@ fn note_preview(mut preview: QueryResponse, note: &str) -> QueryResponse {
 /// failure modes a user hits when they don't know this are "a database is
 /// required" (no context set) and "table '<catalog>.<schema>.<table>' not
 /// found" (the catalog isn't attached) — both resolved by attaching.
-fn cross_source_hint(error_msg: &str) -> Option<String> {
+///
+/// `in_scope` holds the catalogs the database can already see (its own and its
+/// attached aliases). A missing table in one of those is not an attach
+/// problem, so the hint points at the database's tables instead.
+fn cross_source_hint(
+    error_msg: &str,
+    in_scope: &[String],
+    database: Option<&str>,
+) -> Option<String> {
     let lower = error_msg.to_lowercase();
     if lower.contains("a database is required") {
         return Some(
@@ -429,6 +437,13 @@ fn cross_source_hint(error_msg: &str) -> Option<String> {
         && quoted.contains('.')
         && let Some(catalog) = quoted.split('.').next().filter(|c| !c.is_empty())
     {
+        if in_scope.iter().any(|c| c == catalog) {
+            return Some(format!(
+                "Tip: '{catalog}' is in this database, but the table isn't. See its tables \
+                 with `hotdata databases tables list{}`.",
+                database.map(|id| format!(" -d {id}")).unwrap_or_default()
+            ));
+        }
         return Some(format!(
             "Tip: '{catalog}' isn't in the current database's scope. If it's a catalog, \
              attach it to query across catalogs: `hotdata databases attach {catalog}`."
@@ -437,12 +452,23 @@ fn cross_source_hint(error_msg: &str) -> Option<String> {
     None
 }
 
+/// The catalogs the query's database can see, read only for a not-found error
+/// (the one hint that depends on them), so other failures cost no request.
+fn scope_of(api: &Api, error_msg: &str) -> Vec<String> {
+    match api.database_id() {
+        Some(id) if error_msg.to_lowercase().contains("not found") => {
+            crate::commands::databases::catalogs_in_scope(api, id)
+        }
+        _ => Vec::new(),
+    }
+}
+
 /// Print the API error, append the cross-source hint when one applies, then
 /// exit non-zero. Used on both query failure paths (submit error and async
 /// `failed`) so the hint shows after the error regardless of which one fires.
-fn fail_query(err: &ApiError, error_msg: &str) -> ! {
+fn fail_query(api: &Api, err: &ApiError, error_msg: &str) -> ! {
     err.print();
-    if let Some(tip) = cross_source_hint(error_msg) {
+    if let Some(tip) = cross_source_hint(error_msg, &scope_of(api, error_msg), api.database_id()) {
         use crossterm::style::Stylize;
         eprintln!("{}", tip.dark_grey());
     }
@@ -454,10 +480,10 @@ fn fail_query(err: &ApiError, error_msg: &str) -> ! {
 /// sites — `execute`'s poll loop and the `query status` (`poll`) command — so the
 /// hint surfaces identically whether the failure is seen inline or on a later
 /// poll.
-fn fail_run(error_msg: &str) -> ! {
+fn fail_run(api: &Api, error_msg: &str) -> ! {
     use crossterm::style::Stylize;
     eprintln!("{}", format!("query failed: {error_msg}").red());
-    if let Some(tip) = cross_source_hint(error_msg) {
+    if let Some(tip) = cross_source_hint(error_msg, &scope_of(api, error_msg), api.database_id()) {
         eprintln!("{}", tip.dark_grey());
     }
     std::process::exit(1);
@@ -490,7 +516,7 @@ pub fn execute(sql: &str, workspace_id: &str, database: Option<&str>, format: &s
     )
     .unwrap_or_else(|e| {
         let msg = e.message();
-        fail_query(&e, &msg)
+        fail_query(&api, &e, &msg)
     });
 
     let async_resp = match outcome {
@@ -558,7 +584,7 @@ pub fn execute(sql: &str, workspace_id: &str, database: Option<&str>, format: &s
                     .error_message
                     .flatten()
                     .unwrap_or_else(|| "unknown error".to_string());
-                fail_run(&err);
+                fail_run(&api, &err);
             }
             "running" | "queued" | "pending" => {}
             status => {
@@ -628,7 +654,7 @@ pub fn poll(query_run_id: &str, workspace_id: &str, database: Option<&str>, form
                 .error_message
                 .flatten()
                 .unwrap_or_else(|| "unknown error".to_string());
-            fail_run(&err);
+            fail_run(&api, &err);
         }
         status => {
             use crossterm::style::Stylize;
@@ -1712,6 +1738,8 @@ mod tests {
     fn hint_for_missing_database_context() {
         let tip = cross_source_hint(
             "a database is required: set the X-Database-Id header or the database_id body field",
+            &[],
+            None,
         )
         .expect("missing-database error should produce a hint");
         assert!(tip.contains("hotdata databases use"), "tip: {tip}");
@@ -1720,7 +1748,7 @@ mod tests {
 
     #[test]
     fn hint_for_unattached_catalog_names_the_catalog() {
-        let tip = cross_source_hint("table 'github.github.issues' not found")
+        let tip = cross_source_hint("table 'github.github.issues' not found", &[], None)
             .expect("qualified not-found should produce a hint");
         // The catalog (first dotted segment), not the schema/table, drives the hint.
         assert!(tip.contains("'github'"), "tip: {tip}");
@@ -1731,15 +1759,33 @@ mod tests {
     }
 
     #[test]
+    fn hint_for_a_missing_table_in_a_catalog_already_in_scope() {
+        let scope = ["e2e_check".to_string(), "shop".to_string()];
+        for sql_table in ["e2e_check.public.nope", "shop.public.nope"] {
+            let tip = cross_source_hint(
+                &format!("table '{sql_table}' not found"),
+                &scope,
+                Some("dbid1"),
+            )
+            .expect("a qualified not-found should produce a hint");
+            assert!(!tip.contains("attach"), "tip: {tip}");
+            assert!(
+                tip.contains("hotdata databases tables list -d dbid1"),
+                "tip: {tip}"
+            );
+        }
+    }
+
+    #[test]
     fn no_hint_for_unqualified_not_found() {
         // A bare name (no catalog prefix) isn't an attach problem — don't guess.
-        assert!(cross_source_hint("table 'orders' not found").is_none());
+        assert!(cross_source_hint("table 'orders' not found", &[], None).is_none());
     }
 
     #[test]
     fn no_hint_for_unrelated_error() {
-        assert!(cross_source_hint("syntax error at or near \"SELCT\"").is_none());
-        assert!(cross_source_hint("429: OVERLOADED").is_none());
+        assert!(cross_source_hint("syntax error at or near \"SELCT\"", &[], None).is_none());
+        assert!(cross_source_hint("429: OVERLOADED", &[], None).is_none());
     }
 
     #[test]

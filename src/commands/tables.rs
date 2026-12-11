@@ -105,28 +105,31 @@ pub fn list(
     }
 }
 
-pub fn show(workspace_id: &str, table_ref: &str, format: &str) {
+pub fn show(workspace_id: &str, database: Option<&str>, table_ref: &str, format: &str) {
     let api = Api::new(Some(workspace_id));
 
-    // Accept "schema.table" (active database) or "catalog.schema.table".
-    let parts: Vec<&str> = table_ref.splitn(3, '.').collect();
+    // Accept "table" (public schema) or "schema.table" in --database or the
+    // current database, or "catalog.schema.table".
+    let mut parts: Vec<&str> = table_ref.splitn(3, '.').collect();
+    if parts.len() == 1 {
+        parts.insert(0, "public");
+    }
     let (connection_id, display_catalog, schema, table_name) = match parts.as_slice() {
-        [schema, table] => {
-            // Two-part: resolve active database's connection.
-            let db_id = crate::config::load_current_database(
-                &crate::config::active_profile_key(),
-                workspace_id,
-            )
-            .unwrap_or_else(|| {
-                use crossterm::style::Stylize;
-                eprintln!(
-                    "{}",
-                    "error: use catalog.schema.table, or set a current database with \
-                         `hotdata databases use <id>`."
-                        .red()
-                );
-                std::process::exit(1);
-            });
+        [schema, table] if !schema.is_empty() && !table.is_empty() => {
+            // Two-part: resolve the database's connection.
+            let db_id = database
+                .map(|d| crate::commands::databases::resolve_database_flag(&api, d))
+                .or_else(|| api.database_id().map(str::to_string))
+                .unwrap_or_else(|| {
+                    use crossterm::style::Stylize;
+                    eprintln!(
+                        "{}",
+                        "error: use catalog.schema.table, pass --database <id>, or set a \
+                         current database with `hotdata databases use <id>`."
+                            .red()
+                    );
+                    std::process::exit(1);
+                });
             let db =
                 crate::commands::databases::get_database(&api, &db_id).unwrap_or_else(|e| e.exit());
             let catalog = db
@@ -153,7 +156,7 @@ pub fn show(workspace_id: &str, table_ref: &str, format: &str) {
             use crossterm::style::Stylize;
             eprintln!(
                 "{}",
-                "error: table must be specified as schema.table or catalog.schema.table".red()
+                "error: name the table as table, schema.table, or catalog.schema.table".red()
             );
             std::process::exit(1);
         }
