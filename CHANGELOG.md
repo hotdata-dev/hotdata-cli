@@ -1,3 +1,10 @@
+## [0.48.1] - 2026-12-11
+
+### 🐛 Bug Fixes
+
+- *(auth)* Auth status reports the HOTDATA_WORKSPACE workspace (#401)
+- *(search)* Say --provider is optional in search create help (#400)
+- NO_COLOR, command timings, tables -o shorthand, append plurals (#406)
 ## [0.48.0] - 2026-12-11
 
 ### 🚀 Features
